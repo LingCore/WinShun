@@ -121,6 +121,7 @@ struct Offer {
     bool badHash = false;
     bool bundled = false;
     QString minWinShun;
+    QJsonObject pricing; // optional pricing object in the list
 };
 
 class Tst : public QObject {
@@ -175,9 +176,12 @@ class Tst : public QObject {
                 QString sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
                 if (o.badHash)
                     sha = QString(64, u'0');
-                plugins.push_back(QJsonObject {{u"id"_s, o.id}, {u"name"_s, o.id}, {u"version"_s, o.version},
+                QJsonObject entry {{u"id"_s, o.id}, {u"name"_s, o.id}, {u"version"_s, o.version},
                     {u"permissions"_s, QJsonArray::fromStringList(o.listed)}, {u"minWinShun"_s, o.minWinShun}, {u"bundled"_s, o.bundled},
-                    {u"url"_s, file}, {u"sha256"_s, sha}, {u"size"_s, static_cast<double>(bytes.size())}});
+                    {u"url"_s, file}, {u"sha256"_s, sha}, {u"size"_s, static_cast<double>(bytes.size())}};
+                if (!o.pricing.isEmpty())
+                    entry.insert(u"pricing"_s, o.pricing);
+                plugins.push_back(entry);
             }
             const QByteArray json = QJsonDocument(QJsonObject {{u"schema"_s, 1}, {u"generated"_s, u"2026-11-01T00:00:00Z"_s}, {u"plugins"_s, plugins}}).toJson();
             QVERIFY(writeFile(source(), json));
@@ -1053,6 +1057,147 @@ private slots:
         QVERIFY(plugin::gallery::matchesOfficial(u"WinShun.Translate", true));
         QVERIFY(!plugin::gallery::matchesOfficial(u"other.tool", true));
         QVERIFY(!plugin::gallery::matchesOfficial(u"winshun", true));
+    }
+
+    // A previously free plugin turning freemium/paid must never silently auto-update.
+    // Once the user accepts it (recordPricing(id, true)), subsequent bugfix updates resume automatically.
+    void freeToPaidUpdateIsNeverSilent()
+    {
+        Fixture f;
+        f.install(u"test.free2paid"_s, u"1.0.0"_s, true);
+        Offer paidOffer;
+        paidOffer.id = u"test.free2paid"_s;
+        paidOffer.version = u"1.1.0"_s;
+        paidOffer.pricing = QJsonObject {{u"model"_s, u"freemium"_s}, {u"billing"_s, u"one-time"_s}, {u"price"_s, u"¥19"_s},
+            {u"url"_s, u"https://afdian.com/item/free2paid"_s}};
+        f.publish({paidOffer}, &m_key);
+        f.startSigned(m_key);
+        f.svc->checkNow();
+        QVERIFY(f.settle());
+        // Stopped at 1.0.0 and counted as waiting for the user.
+        QCOMPARE(f.versionOf(u"test.free2paid"_s), u"1.0.0"_s);
+        QCOMPARE(f.svc->count(), 1);
+        QVERIFY(f.svc->waiting(u"test.free2paid"_s));
+        QVERIFY(!f.svc->knownPaid(u"test.free2paid"_s));
+
+        // User reviews and accepts the paid version -> recordPricing(true).
+        f.svc->recordPricing(u"test.free2paid"_s, true);
+        QVERIFY(f.svc->knownPaid(u"test.free2paid"_s));
+        paidOffer.version = u"1.1.1"_s;
+        f.publish({paidOffer}, &m_key);
+        f.svc->checkNow();
+        QVERIFY(f.settle());
+        QCOMPARE(f.versionOf(u"test.free2paid"_s), u"1.1.1"_s);
+        QCOMPARE(f.svc->count(), 0);
+
+        // forget(id, true) keeps knownPaid (bulk update); forget(id) clears it (uninstall).
+        f.svc->forget(u"test.free2paid"_s, true);
+        QVERIFY(f.svc->knownPaid(u"test.free2paid"_s));
+        f.svc->forget(u"test.free2paid"_s);
+        QVERIFY(!f.svc->knownPaid(u"test.free2paid"_s));
+    }
+
+    // Parsing pricing & closedSource metadata, strict https link validation,
+    // 只看免费 filter predicate, and updates::decide() pricingChanged guard.
+    void galleryPricingParsingAndDecision()
+    {
+        namespace gallery = ws::plugin::gallery;
+        namespace up = ws::plugin::updates;
+        const auto base = [](const QString& id) {
+            return QJsonObject {{u"id"_s, id}, {u"version"_s, u"1.0.0"_s}, {u"url"_s, u"https://example.com/a.wsplugin"_s},
+                {u"sha256"_s, QString(64, u'a')}, {u"size"_s, 5}};
+        };
+        QJsonObject sponsored = base(u"dev.free"_s);
+        sponsored.insert(u"pricing"_s, QJsonObject {{u"model"_s, u"free"_s}, {u"sponsor"_s, u"https://afdian.com/a/dev"_s}});
+
+        QJsonObject freemium = base(u"dev.freemium"_s);
+        freemium.insert(u"pricing"_s, QJsonObject {
+            {u"model"_s, u"freemium"_s},
+            {u"billing"_s, u"one-time"_s},
+            {u"price"_s, QJsonObject {{u"zh"_s, u"  ¥19\n买断  "_s}, {u"en"_s, u"$2.99"_s}}},
+            {u"trial"_s, u"基础免费\n高级功能需授权"_s},
+            {u"url"_s, u"https://afdian.com/item/123"_s},
+            {u"sponsor"_s, u"http://insecure.example/tip"_s},
+        });
+        freemium.insert(u"closedSource"_s, true); // not unreviewed-native: ignored
+
+        QJsonObject paidClosed = base(u"dev.pro"_s);
+        paidClosed.insert(u"review"_s, u"unreviewed-native"_s);
+        paidClosed.insert(u"closedSource"_s, true);
+        paidClosed.insert(u"pricing"_s, QJsonObject {
+            {u"model"_s, u"paid"_s},
+            {u"billing"_s, u"both"_s},
+            {u"price"_s, QString(60, u'9')}, // capped at 40 chars
+            {u"trial"_s, u"7 天免费试用"_s},
+            {u"url"_s, u"https://store.example.com/pro"_s},
+            {u"sponsor"_s, u"https://github.com/sponsors/dev"_s},
+        });
+
+        QJsonObject badModel = base(u"dev.badmodel"_s);
+        badModel.insert(u"pricing"_s, QJsonObject {{u"model"_s, u"subscription-v9"_s}, {u"url"_s, u"https://example.com/buy"_s}});
+        QJsonObject noUrl = base(u"dev.nourl"_s);
+        noUrl.insert(u"pricing"_s, QJsonObject {{u"model"_s, u"paid"_s}});
+        QJsonObject httpUrl = base(u"dev.httpurl"_s);
+        httpUrl.insert(u"pricing"_s, QJsonObject {{u"model"_s, u"paid"_s}, {u"url"_s, u"http://example.com/buy"_s}});
+        QJsonObject userInfoUrl = base(u"dev.userinfo"_s);
+        userInfoUrl.insert(u"pricing"_s, QJsonObject {{u"model"_s, u"freemium"_s}, {u"url"_s, u"https://user:pass@example.com/buy"_s}});
+        QJsonObject officialPaid = base(u"winshun.fake"_s);
+        officialPaid.insert(u"pricing"_s, QJsonObject {{u"model"_s, u"paid"_s}, {u"url"_s, u"https://example.com/buy"_s}});
+        QJsonObject badType = base(u"dev.badtype"_s);
+        badType.insert(u"pricing"_s, u"paid"_s);
+
+        const QByteArray json = QJsonDocument(QJsonObject {{u"schema"_s, 1},
+            {u"plugins"_s, QJsonArray {sponsored, freemium, paidClosed, badModel, noUrl, httpUrl, userInfoUrl, officialPaid, badType}}}).toJson();
+        QString error;
+        const std::optional<gallery::Index> index = gallery::parse(json, u"https://example.com/index.json"_s, &error);
+        QVERIFY2(index.has_value(), qPrintable(error));
+        QCOMPARE(index->items.size(), 3u);
+        QCOMPARE(index->skipped, 6);
+
+        const gallery::Item* a = index->find(u"dev.free"_s);
+        QVERIFY(a && a->pricing.model == gallery::PricingModel::Free && !a->pricing.isPaid());
+        QCOMPARE(a->pricing.sponsor, u"https://afdian.com/a/dev"_s);
+        QVERIFY(a->pricing.url.isEmpty() && !a->closedSource);
+
+        const gallery::Item* b = index->find(u"dev.freemium"_s);
+        QVERIFY(b && b->pricing.model == gallery::PricingModel::Freemium && b->pricing.billing == gallery::Billing::OneTime);
+        QCOMPARE(b->pricing.price.pick(u"zh"_s), u"¥19 买断"_s);
+        QCOMPARE(b->pricing.price.pick(u"en"_s), u"$2.99"_s);
+        QCOMPARE(b->pricing.trial.pick(u"zh"_s), u"基础免费 高级功能需授权"_s);
+        QCOMPARE(b->pricing.url, u"https://afdian.com/item/123"_s);
+        QVERIFY(b->pricing.sponsor.isEmpty() && !b->closedSource);
+
+        const gallery::Item* c = index->find(u"dev.pro"_s);
+        QVERIFY(c && c->pricing.model == gallery::PricingModel::Paid && c->pricing.billing == gallery::Billing::Both);
+        QCOMPARE(c->pricing.price.pick(u"zh"_s).size(), 40);
+        QCOMPARE(c->pricing.url, u"https://store.example.com/pro"_s);
+        QCOMPARE(c->pricing.sponsor, u"https://github.com/sponsors/dev"_s);
+        QVERIFY(c->closedSource);
+
+        QVERIFY(gallery::matchesFree(false, false));
+        QVERIFY(gallery::matchesFree(true, false));
+        QVERIFY(gallery::matchesFree(false, true));
+        QVERIFY(!gallery::matchesFree(true, true));
+        QVERIFY(gallery::isSafeHttpsUrl(u"https://afdian.com/item/1"_s));
+        QVERIFY(!gallery::isSafeHttpsUrl(u"http://afdian.com/item/1"_s));
+        QVERIFY(!gallery::isSafeHttpsUrl(u"file:///C:/calc.exe"_s));
+        QVERIFY(!gallery::isSafeHttpsUrl(u"https://afdian.com/item/1\n"_s));
+
+        // Direct unit check on updates::decide() for free -> paid transition.
+        const std::optional<plugin::Manifest> installed = plugin::Manifest::parse(manifestOf(u"dev.freemium"_s, u"0.9.0"_s), &error);
+        QVERIFY2(installed.has_value(), qPrintable(error));
+        up::Installed have;
+        have.local.userCopy = true;
+        have.local.userVersion = u"0.9.0"_s;
+        have.manifest = &*installed;
+        have.enabled = true;
+        have.paid = false;
+        up::Policy policy {true, false, true, u"0.99.41"_s};
+        const up::Decision first = up::decide(*b, have, policy, {}, QDateTime(QDate(2026, 11, 2), QTime(12, 0)));
+        QVERIFY(first.action == up::Action::Ask && first.pricingChanged && !first.needsConsent);
+        have.paid = true;
+        const up::Decision second = up::decide(*b, have, policy, {}, QDateTime(QDate(2026, 11, 2), QTime(12, 0)));
+        QVERIFY(second.action == up::Action::Install && !second.pricingChanged);
     }
 };
 

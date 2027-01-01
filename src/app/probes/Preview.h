@@ -19,6 +19,8 @@
 //     would not give it, in red under its recorder.
 //     --host-normal: Win顺 with the user's rights, so a card asking for an administrator's says what it
 //     needs. --menu card|<name>: a menu of the page opened before the picture.
+//     --free exercises the 插件库 只看免费 chip against paid/freemium entries;
+//     --paid-dialog opens the paid / closed-source first-install confirmation dialog.
 //     --slider-check does the same for numbers with a range (GitHub #359):
 //     keys on the sliders (the focus kept, a held key saved once), the boxes
 //     typed into, a drag, a value the plugin sends, a box with a minimum only;

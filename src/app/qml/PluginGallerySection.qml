@@ -84,11 +84,11 @@ SettingsSection {
 
         title: qsTr("插件库")
         tip: qsTr("只安装你需要的功能。下载后先核对文件，安装并启用时会先列出它要的权限，同意后即可使用。")
-        keywords: qsTr("下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official").split(";")
+        keywords: qsTr("下载插件;安装插件;更新插件;官方插件;免费插件;付费插件;赞赏;商店;市场;store;gallery;download;official;free;paid;sponsor").split(";")
         // Filtered, how many of them are listed: "44 个插件" over one tile read as a fault.
         description: gallerySection.gallery.status.length > 0
                          && (gallerySection.gallery.filter.trim().length > 0 || gallerySection.gallery.category.length > 0
-                             || gallerySection.gallery.officialOnly)
+                             || gallerySection.gallery.officialOnly || gallerySection.gallery.freeOnly)
                          && gallerySection.gallery.shownCount < gallerySection.gallery.count
                      ? qsTr("%1，筛选后显示 %2 个").arg(gallerySection.gallery.status).arg(gallerySection.gallery.shownCount)
                      : gallerySection.gallery.status
@@ -164,6 +164,8 @@ SettingsSection {
                             required property string author
                             required property string homepage
                             required property string feedback
+                            required property string purchaseUrl
+                            required property string sponsorUrl
                             required property string description
                             required property bool bundled
                             required property bool official
@@ -223,6 +225,8 @@ SettingsSection {
                                     author: slot.author
                                     homepage: slot.homepage
                                     feedback: slot.feedback
+                                    purchaseUrl: slot.purchaseUrl
+                                    sponsorUrl: slot.sponsorUrl
                                     description: slot.description
                                     bundled: slot.bundled
                                     official: slot.official
@@ -363,7 +367,7 @@ SettingsSection {
             Flow {
                 objectName: "galleryCategories"
                 visible: !gallerySection.detailOpen && gallerySection.gallery.count > 0
-                         && (gallerySection.gallery.hasOfficial || gallerySection.gallery.categories.length > 0)
+                         && (gallerySection.gallery.hasOfficial || gallerySection.gallery.hasPaid || gallerySection.gallery.categories.length > 0)
                          && !gallerySection.gallery.updatesOnly && !gallerySection.gallery.hiddenOnly
                 width: parent.width
                 spacing: 6
@@ -384,8 +388,22 @@ SettingsSection {
                     Accessible.checked: checked
                     onClicked: gallerySection.gallery.officialOnly = !gallerySection.gallery.officialOnly
                 }
+                ContentChip {
+                    id: freeChip
+                    objectName: "galleryFree"
+                    visible: gallerySection.gallery.hasPaid
+                    dpr: gallerySection.dpr
+                    iconName: "tag"
+                    iconColor: checked ? inkColor : Theme.subtext
+                    text: qsTr("只看免费")
+                    checkable: false
+                    checked: gallerySection.gallery.freeOnly
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checked: checked
+                    onClicked: gallerySection.gallery.freeOnly = !gallerySection.gallery.freeOnly
+                }
                 Item {
-                    visible: officialChip.visible && gallerySection.gallery.categories.length > 0
+                    visible: (officialChip.visible || freeChip.visible) && gallerySection.gallery.categories.length > 0
                     width: Theme.edge(gallerySection.dpr) + 4
                     height: 28
 
@@ -453,6 +471,10 @@ SettingsSection {
                         ? (gallerySection.gallery.hasHiddenMatches ? qsTr("这一类的官方插件都标了不感兴趣") : qsTr("这一类里没有官方插件"))
                     : gallerySection.gallery.officialOnly
                         ? (gallerySection.gallery.hasHiddenMatches ? qsTr("官方插件都标了不感兴趣") : qsTr("没有找到官方插件"))
+                    : gallerySection.gallery.freeOnly && gallerySection.gallery.category.length > 0
+                        ? (gallerySection.gallery.hasHiddenMatches ? qsTr("这一类的免费插件都标了不感兴趣") : qsTr("这一类里没有免费插件"))
+                    : gallerySection.gallery.freeOnly
+                        ? (gallerySection.gallery.hasHiddenMatches ? qsTr("免费插件都标了不感兴趣") : qsTr("没有找到免费插件"))
                     : gallerySection.gallery.category.length > 0 ? qsTr("这一类的插件都标了不感兴趣") // a kind is listed only when some plugin is of it
                     : gallerySection.gallery.hiddenCount > 0 ? qsTr("剩下的插件都标了不感兴趣")
                     : qsTr("没有找到“%1”").arg(filterBox.text.trim())

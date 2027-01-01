@@ -623,6 +623,8 @@ SettingsSection {
                             required property string author
                             required property string homepage
                             required property string feedback
+                            required property string purchaseUrl
+                            required property string sponsorUrl
                             required property string description
                             required property bool bundled
                             required property bool official
@@ -693,6 +695,8 @@ SettingsSection {
                                     author: cardSlot.author
                                     homepage: cardSlot.homepage
                                     feedback: cardSlot.feedback
+                                    purchaseUrl: cardSlot.purchaseUrl
+                                    sponsorUrl: cardSlot.sponsorUrl
                                     description: cardSlot.description
                                     bundled: cardSlot.bundled
                                     official: cardSlot.official

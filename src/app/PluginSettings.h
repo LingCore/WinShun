@@ -53,6 +53,9 @@ public:
         // Where its problems go (plugin::gallery::issuesAddress): the issues of
         // its author's repository, else its homepage; empty: nowhere known.
         QString feedback;
+        // External purchase/license and sponsor links from the library entry (https:// only).
+        QString purchaseUrl;
+        QString sponsorUrl;
         QString description;
         bool bundled = false;
         QString icon; // an image URL
@@ -127,6 +130,8 @@ public:
         ProgressRole,
         ReportActionsRole,
         OfficialRole, // Win顺's own (plugin::officialPluginId): the green 官方 tag
+        PurchaseUrlRole,
+        SponsorUrlRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -269,10 +274,20 @@ public:
     PluginGallery* gallery() { return &m_gallery; }
     // What a permission lets a plugin do, as the cards and the dialog say it.
     static QString permissionText(plugin::Permission p);
+    // What the 插件库 tells the install dialog about a package before putting it in place.
+    struct LibraryNotice {
+        bool unreviewed = false;
+        bool closedSource = false;
+        bool paid = false;
+        bool pricingUpgrade = false;
+        QString pricingHeadline;
+        QString pricingTrial;
+        QString purchaseUrl;
+    };
     // install(), for a package downloaded from the 插件库: it must be
     // `expectedId`, and is called `name` in what is said of it.
     PluginInstalled installFrom(const QString& path, const QString& expectedId, const QString& name, bool enableAfterInstall = false,
-        bool unreviewed = false);
+        const LibraryNotice& notice = {});
     // 全部更新's: the package at `path` put over the installed `id` without a question, when the list's `version` is not
     // wider than what the user allowed (plugin::updates::review). Empty on success, else why not.
     QString installUpdate(const QString& path, const QString& id, const QString& version);
@@ -336,7 +351,10 @@ public:
     Q_INVOKABLE void showSettings(const QString& id); // the plugin's own settings window (settingsWindow)
     Q_INVOKABLE void openHomepage(const QString& id);
     Q_INVOKABLE void reportProblem(const QString& id); // its author's issues (the card's feedback)
+    Q_INVOKABLE void openPurchaseUrl(const QString& id);
+    Q_INVOKABLE void openSponsorUrl(const QString& id);
     Q_INVOKABLE void openInstallSource();
+    Q_INVOKABLE void openInstallPurchase();
     Q_INVOKABLE void openLog();
     Q_INVOKABLE void openUserDir();
     Q_INVOKABLE void clearLog();
@@ -409,7 +427,7 @@ private:
     void setMessage(const QString& message);
     void readMemory(); // the resident processes' working sets, into the status lines
     PluginInstalled finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall = false, bool allow = false,
-        const QString& asideForeignTo = {});
+        const QString& asideForeignTo = {}, bool fromLibrary = false, bool paid = false);
     PluginInstalled notInstalled(const QString& id, const QString& message); // said on the page, and to who asked
     void releaseClaim(); // the plugin an install here has been changing
     QVariantList permissionRows(const QString& id) const; // [{name, text, enforced, note}]
@@ -441,6 +459,9 @@ private:
     bool m_pendingEnable = false;
     bool m_pendingAllow = false; // ... and the question is 更新并允许 (a yes also confirms the new permissions)
     bool m_pendingFromLibrary = false; // ... for a package the 插件库 downloaded: a no also stops that version being counted
+    bool m_pendingPaid = false; // ... whether the library entry has paid features (remembered once installed)
+    bool m_pendingPricingUpgrade = false; // ... free -> freemium/paid upgrade: a no dismisses this version
+    QString m_pendingPurchaseUrl; // ... its external https:// purchase/license page
     QString m_pendingAside; // ... over a folder that is no plugin: the name it is renamed to on a yes (install::asideName)
     std::unique_ptr<Preview> m_preview; // loadPreview(): no host
     PluginGallery m_gallery {this};

@@ -1932,7 +1932,7 @@ void App::applyOwnPlaces()
     if (const std::optional<plugin::gallery::Index> gallery
         = PluginGallery::loadLocalIndex(Settings::dataDir() + u"\\plugin-index.json"_s, QCoreApplication::applicationDirPath())) {
         for (const plugin::gallery::Item& item : gallery->items) {
-            if (item.bundled || installedIds.contains(item.id))
+            if (item.bundled || installedIds.contains(item.id) || item.pricing.model == plugin::gallery::PricingModel::Paid)
                 continue;
             const QString name = item.name.pick(m_language);
             QString desc = item.description.pick(m_language).simplified();
@@ -1946,7 +1946,9 @@ void App::applyOwnPlaces()
             place.command = kPluginSettingsCommand.toString() + item.id;
             place.kind = AppKind::Tool;
             place.icon = logo;
-            place.origin = desc.isEmpty() ? tr("插件库") : tr("插件库 · %1").arg(desc);
+            const QString pricing = item.pricing.isPaid() ? PluginGallery::formatPricingTag(item.pricing, m_language) : QString();
+            const QString lead = pricing.isEmpty() ? tr("插件库") : tr("插件库 · %1").arg(pricing);
+            place.origin = desc.isEmpty() ? lead : lead + u" · "_s + desc;
             QStringList words {item.id.section(u'.', -1), item.name.zh, item.name.en, u"设置"_s, u"配置"_s,
                 u"settings"_s, u"config"_s, u"插件"_s, u"plugin"_s};
             words += item.keywords;

@@ -148,11 +148,25 @@ std::vector<std::wstring> libraryRow(const json::Value& plugin)
     std::wstring state = worded(kStates, plugin["state"].toString());
     if (const std::string installed = plugin["installed"].toString(); !installed.empty() && plugin["state"].toString() == "update")
         state += L" (" + wide(installed) + L")";
+    std::wstring review = worded(kReviews, plugin["review"].toString());
+    if (plugin["closed_source"].toBool())
+        review += (review.empty() ? L"" : L"·") + std::wstring(language() == Lang::Zh ? L"闭源" : L"closed");
+    if (const json::Value& pricing = plugin["pricing"]; pricing.isObject()) {
+        const std::string model = pricing["model"].toString();
+        const std::string price = pricing["price"].toString();
+        if (model == "freemium" || model == "paid") {
+            std::wstring tag = model == "freemium"
+                ? (language() == Lang::Zh ? L"含付费" : L"freemium")
+                : (language() == Lang::Zh ? L"付费" : L"paid");
+            if (!price.empty())
+                tag += L" " + oneLine(wide(price));
+            review += (review.empty() ? L"" : L" · ") + tag;
+        }
+    }
     std::wstring about = wide(plugin["name"].toString());
     if (const std::string description = plugin["description"].toString(); !description.empty())
         about += (language() == Lang::Zh ? L"：" : L": ") + oneLine(wide(description));
-    return {wide(plugin["id"].toString()), wide(plugin["version"].toString()), std::move(state), worded(kReviews, plugin["review"].toString()),
-        std::move(about)};
+    return {wide(plugin["id"].toString()), wide(plugin["version"].toString()), std::move(state), std::move(review), std::move(about)};
 }
 
 } // namespace

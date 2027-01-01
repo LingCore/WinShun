@@ -44,6 +44,41 @@ Text textOf(const QJsonValue& value)
     return Text::fromObject(value.toObject());
 }
 
+// Single-line display text for pricing metadata: control chars and newlines
+// collapse to spaces so untrusted list entries cannot break tile layout.
+QString cleanInlineText(QString s, qsizetype maxChars)
+{
+    QString out;
+    out.reserve(std::min(s.size(), maxChars));
+    bool prevSpace = true;
+    for (const QChar c : s) {
+        const bool space = c.isSpace() || c.unicode() < 0x20 || c.unicode() == 0x7F;
+        if (space) {
+            if (!prevSpace && out.size() < maxChars) {
+                out.push_back(u' ');
+                prevSpace = true;
+            }
+            continue;
+        }
+        if (out.size() >= maxChars)
+            break;
+        out.push_back(c);
+        prevSpace = false;
+    }
+    if (!out.isEmpty() && out.back() == u' ')
+        out.chop(1);
+    return out;
+}
+
+Text cleanInline(Text t, qsizetype maxChars)
+{
+    t.zh = cleanInlineText(std::move(t.zh), maxChars);
+    t.en = cleanInlineText(std::move(t.en), maxChars);
+    t.ru = cleanInlineText(std::move(t.ru), maxChars);
+    t.zhTw = cleanInlineText(std::move(t.zhTw), maxChars);
+    return t;
+}
+
 QStringList stringsOf(const QJsonValue& value)
 {
     QStringList out;
@@ -101,6 +136,40 @@ std::optional<Program> programOf(const QJsonValue& runtime)
 }
 
 } // namespace
+
+QString pricingModelName(PricingModel model)
+{
+    switch (model) {
+    case PricingModel::Free: return u"free"_s;
+    case PricingModel::Freemium: return u"freemium"_s;
+    case PricingModel::Paid: return u"paid"_s;
+    }
+    return u"free"_s;
+}
+
+QString billingName(Billing billing)
+{
+    switch (billing) {
+    case Billing::Unspecified: return {};
+    case Billing::OneTime: return u"one-time"_s;
+    case Billing::Yearly: return u"yearly"_s;
+    case Billing::Both: return u"both"_s;
+    }
+    return {};
+}
+
+bool isSafeHttpsUrl(const QString& address)
+{
+    if (address.isEmpty() || address.size() > 512)
+        return false;
+    for (const QChar c : address) {
+        if (c.isSpace() || c.unicode() < 0x20 || c.unicode() == 0x7F)
+            return false;
+    }
+    const QUrl url(address, QUrl::StrictMode);
+    return url.isValid() && url.scheme().compare(u"https"_s, Qt::CaseInsensitive) == 0
+        && !url.host().isEmpty() && url.userInfo().isEmpty();
+}
 
 const Item* Index::find(QStringView id) const
 {
@@ -227,6 +296,50 @@ std::optional<Index> parse(const QByteArray& json, const QString& source, QStrin
         }
         item.minWinShun = o.value(u"minWinShun"_s).toString();
         item.bundled = o.value(u"bundled"_s).toBool();
+        if (const QJsonValue pricingVal = o.value(u"pricing"_s); !pricingVal.isUndefined()) {
+            if (!pricingVal.isObject()) {
+                ++index.skipped;
+                continue;
+            }
+            const QJsonObject po = pricingVal.toObject();
+            const QString modelStr = po.value(u"model"_s).toString(u"free"_s);
+            if (modelStr == u"free"_s)
+                item.pricing.model = PricingModel::Free;
+            else if (modelStr == u"freemium"_s)
+                item.pricing.model = PricingModel::Freemium;
+            else if (modelStr == u"paid"_s)
+                item.pricing.model = PricingModel::Paid;
+            else {
+                // Unknown pricing model: never silently display as free.
+                ++index.skipped;
+                continue;
+            }
+            if (const QString sponsor = po.value(u"sponsor"_s).toString(); isSafeHttpsUrl(sponsor))
+                item.pricing.sponsor = sponsor;
+            if (item.pricing.isPaid()) {
+                if (item.bundled || officialPluginId(item.id)) {
+                    ++index.skipped;
+                    continue;
+                }
+                const QString purchase = po.value(u"url"_s).toString();
+                if (!isSafeHttpsUrl(purchase)) {
+                    ++index.skipped;
+                    continue;
+                }
+                item.pricing.url = purchase;
+                const QString billingStr = po.value(u"billing"_s).toString();
+                if (billingStr == u"one-time"_s)
+                    item.pricing.billing = Billing::OneTime;
+                else if (billingStr == u"yearly"_s)
+                    item.pricing.billing = Billing::Yearly;
+                else if (billingStr == u"both"_s)
+                    item.pricing.billing = Billing::Both;
+                item.pricing.price = cleanInline(textOf(po.value(u"price"_s)), 40);
+                item.pricing.trial = cleanInline(textOf(po.value(u"trial"_s)), 160);
+            }
+        }
+        if (o.value(u"closedSource"_s).toBool() && item.pricing.isPaid() && item.review == Review::UnreviewedNative)
+            item.closedSource = true;
         // Shown, never run: still only over https and only with a hash to hold it to.
         const QString readme = o.value(u"readme"_s).toString();
         const QString readmeSha = o.value(u"readmeSha256"_s).toString().toLower();

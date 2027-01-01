@@ -362,9 +362,15 @@ private slots:
                 {u"description"_s, QJsonObject {{u"zh"_s, name + u"的说明"_s}}}, {u"url"_s, id + u".wsplugin"_s}, {u"sha256"_s, sha},
                 {u"size"_s, 100}, {u"review"_s, review}, {u"permissions"_s, QJsonArray {u"network"_s}}};
         };
+        QJsonObject paidEntry = entry(u"other.translate"_s, u"翻译"_s, u"2.0.0"_s, u"unreviewed-native"_s);
+        paidEntry.insert(u"closedSource"_s, true);
+        paidEntry.insert(u"pricing"_s, QJsonObject {
+            {u"model"_s, u"paid"_s}, {u"billing"_s, u"one-time"_s},
+            {u"price"_s, u"¥29"_s}, {u"trial"_s, u"7 天免费试用"_s},
+            {u"url"_s, u"https://afdian.com/item/tr"_s},
+        });
         const QJsonObject index {{u"schema"_s, 1},
-            {u"plugins"_s, QJsonArray {entry(u"me.hello"_s, u"你好"_s, u"1.1.0"_s, u"reviewed"_s),
-                               entry(u"other.translate"_s, u"翻译"_s, u"2.0.0"_s, u"unreviewed-native"_s)}}};
+            {u"plugins"_s, QJsonArray {entry(u"me.hello"_s, u"你好"_s, u"1.1.0"_s, u"reviewed"_s), paidEntry}}};
         QVERIFY(write(f.dir.path() + u"/index.json"_s, QJsonDocument(index).toJson()));
         QVERIFY(write(f.userDir + u"/me.hello/plugin.json"_s, manifest(u"me.hello"_s, u"1.0.0"_s)));
         f.host->catalog().scan();
@@ -377,8 +383,15 @@ private slots:
         QCOMPARE(plugins[0].toObject().value(u"id"_s).toString(), u"me.hello"_s);
         QCOMPARE(plugins[0].toObject().value(u"state"_s).toString(), u"update"_s);
         QCOMPARE(plugins[0].toObject().value(u"installed"_s).toString(), u"1.0.0"_s);
+        QVERIFY(!plugins[0].toObject().contains(u"pricing"_s));
         QCOMPARE(plugins[1].toObject().value(u"state"_s).toString(), u"install"_s);
         QCOMPARE(plugins[1].toObject().value(u"review"_s).toString(), u"unreviewed-native"_s);
+        QCOMPARE(plugins[1].toObject().value(u"closed_source"_s).toBool(), true);
+        const QJsonObject pricing = plugins[1].toObject().value(u"pricing"_s).toObject();
+        QCOMPARE(pricing.value(u"model"_s).toString(), u"paid"_s);
+        QCOMPARE(pricing.value(u"billing"_s).toString(), u"one-time"_s);
+        QCOMPARE(pricing.value(u"price"_s).toString(), u"¥29"_s);
+        QCOMPARE(pricing.value(u"url"_s).toString(), u"https://afdian.com/item/tr"_s);
 
         plugins = f.run("plugins_search", {{u"query"_s, u"翻译 说明"_s}}).value(u"plugins"_s).toArray();
         QCOMPARE(plugins.size(), 1);

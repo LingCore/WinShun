@@ -85,7 +85,9 @@ Item {
 
         anchors.centerIn: parent
         width: Math.min(560, parent.width - 48)
-        height: dialog.info.unreviewed === true ? Math.min(content.implicitHeight + 48, dialog.height - 32) : content.implicitHeight + 48
+        height: (dialog.info.unreviewed === true || dialog.info.paid === true)
+                ? Math.min(content.implicitHeight + 48, dialog.height - 32)
+                : content.implicitHeight + 48
         scale: dialog.open ? 1 : 0.96
         Behavior on scale { enabled: dialog.animated; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
@@ -165,12 +167,78 @@ Item {
                         : dialog.allowing
                           ? qsTr("已装的是 %1，要装的是 %2。新版本还要下面标出的权限；不同意的话，已装的版本照常用。")
                               .arg(dialog.info.installedVersion ?? "").arg(dialog.info.newVersion ?? "")
+                        : dialog.info.pricingUpgrade === true
+                          ? qsTr("已装的是 %1，要装的是 %2。新版本包含付费功能；不同意的话，已装的版本照常用。")
+                              .arg(dialog.info.installedVersion ?? "").arg(dialog.info.newVersion ?? "")
                           : qsTr("已装的是 %1，要装的是 %2。它的设置和关键字保留；装好后如果它要的权限变多，打开时会再问一次。")
                           .arg(dialog.info.installedVersion ?? "").arg(dialog.info.newVersion ?? "")
                     color: Theme.subtext
                     font.pixelSize: Theme.fontCaption
                     wrapMode: Text.Wrap
                     lineHeight: 1.15
+                }
+
+                Rectangle { // transparent notice before installing a paid/freemium plugin
+                    objectName: "paidPluginNotice"
+                    visible: dialog.kind === "install" && dialog.info.paid === true
+                    width: parent.width
+                    height: pricingNoticeCol.implicitHeight + 20
+                    radius: Theme.cardRadius
+                    color: Theme.hover
+                    border.width: 1
+                    border.color: Theme.cardBorder
+
+                    Column {
+                        id: pricingNoticeCol
+                        x: 12
+                        y: 10
+                        width: parent.width - 24
+                        spacing: 6
+
+                        Row {
+                            width: parent.width
+                            spacing: 6
+
+                            Glyph {
+                                y: Theme.snap((pricingHeadlineText.height - height) / 2, dialog.dpr)
+                                iconName: "shopping-bag"
+                                size: 14
+                                color: Theme.caution
+                            }
+                            Text {
+                                id: pricingHeadlineText
+                                width: parent.width - 20
+                                text: dialog.info.pricingHeadline ?? qsTr("含第三方付费功能")
+                                textFormat: Text.PlainText
+                                color: Theme.text
+                                font.pixelSize: Theme.fontCaption
+                                font.weight: Theme.fontStrong
+                                wrapMode: Text.Wrap
+                                lineHeight: 1.15
+                            }
+                        }
+
+                        Text {
+                            visible: text.length > 0
+                            width: parent.width
+                            text: dialog.info.pricingTrial ?? ""
+                            textFormat: Text.PlainText
+                            color: Theme.text
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                            lineHeight: 1.15
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: qsTr("下载安装本身免费；付费授权、续费与售后均由作者及外部平台负责，Win顺 不参与收款。")
+                            textFormat: Text.PlainText
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                            lineHeight: 1.15
+                        }
+                    }
                 }
 
                 Text { // a folder of the id's name that is no installed plugin: what happens to it (GitHub #253)
@@ -190,7 +258,9 @@ Item {
                     objectName: "unreviewedPluginWarning"
                     visible: dialog.kind === "install" && dialog.info.unreviewed === true
                     width: parent.width
-                    text: qsTr("这是未审核的原生插件，包含可执行程序或动态库。校验值只能核对下载是否完整，不代表代码安全。请自行查看来源并判断是否信任；此类插件每次更新都需要确认。")
+                    text: (dialog.info.closedSource === true
+                           ? qsTr("这是未审核的闭源原生插件，包含可执行程序或动态库且未公开源码。校验值只能核对下载是否完整，不代表代码安全。请自行查看作者仓库并判断是否信任；此类插件每次更新都需要确认。")
+                           : qsTr("这是未审核的原生插件，包含可执行程序或动态库。校验值只能核对下载是否完整，不代表代码安全。请自行查看来源并判断是否信任；此类插件每次更新都需要确认。"))
                         + (dialog.info.homepage ? "\n" + dialog.info.homepage : "")
                     textFormat: Text.PlainText
                     color: Theme.caution
@@ -302,12 +372,37 @@ Item {
                 }
 
                 Item {
+                    id: buttonBar
+                    readonly property bool stacked: leftActions.implicitWidth > 0
+                        && leftActions.implicitWidth + 12 + rightActions.implicitWidth > width
                     width: parent.width
-                    height: primary.implicitHeight
+                    height: stacked ? leftActions.implicitHeight + 8 + rightActions.implicitHeight
+                                    : Math.max(leftActions.implicitHeight, rightActions.implicitHeight)
 
                     Row { // the quiet choices, on the left: a look at something before answering, the gentler way out
+                        id: leftActions
                         anchors.left: parent.left
+                        y: buttonBar.stacked ? 0 : Math.round((parent.height - height) / 2)
                         spacing: 8
+
+                        FlatButton {
+                            id: installPurchaseButton
+                            objectName: "pluginInstallPurchase"
+                            dpr: dialog.dpr
+                            visible: dialog.kind === "install" && dialog.info.purchaseAvailable === true
+                            role: "dialog"
+                            flat: true
+                            glyph: "ph:shopping-bag"
+                            text: qsTr("了解授权")
+                            onClicked: dialog.plugins.openInstallPurchase()
+
+                            HoverHandler { id: installPurchaseHover }
+                            HoverTip {
+                                target: installPurchaseHover.hovered && (dialog.info.purchaseHost ?? "").length > 0 ? installPurchaseButton : null
+                                dpr: dialog.dpr
+                                text: qsTr("打开外部页面：%1").arg(dialog.info.purchaseHost ?? "")
+                            }
+                        }
 
                         FlatButton {
                             objectName: "pluginInstallSource"
@@ -315,7 +410,7 @@ Item {
                             visible: dialog.kind === "install" && dialog.info.unreviewed === true && dialog.info.sourceAvailable === true
                             role: "dialog"
                             flat: true
-                            text: qsTr("查看来源")
+                            text: dialog.info.closedSource === true ? qsTr("查看仓库") : qsTr("查看来源")
                             onClicked: dialog.plugins.openInstallSource()
                         }
 
@@ -341,7 +436,9 @@ Item {
                     }
 
                     Row {
+                        id: rightActions
                         anchors.right: parent.right
+                        y: buttonBar.stacked ? leftActions.implicitHeight + 8 : Math.round((parent.height - height) / 2)
                         spacing: 8
 
                         FlatButton {
@@ -368,7 +465,7 @@ Item {
         }
         ListScrollBar {
             dpr: dialog.dpr
-            visible: dialog.info.unreviewed === true && dialogScroll.contentHeight > dialogScroll.height
+            visible: (dialog.info.unreviewed === true || dialog.info.paid === true) && dialogScroll.contentHeight > dialogScroll.height
             x: parent.width - width - 3
             y: 24
             height: dialogScroll.height

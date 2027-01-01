@@ -6563,6 +6563,14 @@
         <source>重试启动</source>
         <translation>Повторить запуск</translation>
     </message>
+    <message>
+        <source>获取授权</source>
+        <translation>Получить лицензию</translation>
+    </message>
+    <message>
+        <source>赞赏作者</source>
+        <translation>Поддержать автора</translation>
+    </message>
 </context>
 <context>
     <name>PluginDevSection</name>
@@ -6785,6 +6793,34 @@
         <source>改名并安装</source>
         <translation>Переименовать и установить</translation>
     </message>
+    <message>
+        <source>已装的是 %1，要装的是 %2。新版本包含付费功能；不同意的话，已装的版本照常用。</source>
+        <translation>Установлена %1; версия %2 добавляет платные функции. При отказе продолжит работать текущая версия.</translation>
+    </message>
+    <message>
+        <source>含第三方付费功能</source>
+        <translation>Содержит сторонние платные функции</translation>
+    </message>
+    <message>
+        <source>下载安装本身免费；付费授权、续费与售后均由作者及外部平台负责，Win顺 不参与收款。</source>
+        <translation>Загрузка и установка бесплатны. Лицензии, продление и поддержку обеспечивает автор на внешней платформе; WinShun не принимает платежи.</translation>
+    </message>
+    <message>
+        <source>这是未审核的闭源原生插件，包含可执行程序或动态库且未公开源码。校验值只能核对下载是否完整，不代表代码安全。请自行查看作者仓库并判断是否信任；此类插件每次更新都需要确认。</source>
+        <translation>Этот непроверенный закрытый нативный плагин содержит исполняемые файлы или библиотеки без открытого исходного кода. Контрольная сумма подтверждает лишь целостность загрузки, а не безопасность кода. Проверьте репозиторий автора и решите, доверяете ли вы ему. Каждое обновление требует подтверждения.</translation>
+    </message>
+    <message>
+        <source>了解授权</source>
+        <translation>О лицензии</translation>
+    </message>
+    <message>
+        <source>打开外部页面：%1</source>
+        <translation>Открыть внешнюю страницу: %1</translation>
+    </message>
+    <message>
+        <source>查看仓库</source>
+        <translation>Репозиторий</translation>
+    </message>
 </context>
 <context>
     <name>PluginGalleryEntry</name>
@@ -6928,6 +6964,26 @@
         <source>不感兴趣：不再显示在插件库里，以后可以找回</source>
         <translation>Не интересует: больше не показывать в библиотеке плагинов, позже можно вернуть</translation>
     </message>
+    <message>
+        <source>新版本包含付费功能，更新时会先向你说明</source>
+        <translation>В новой версии появились платные функции; перед обновлением будет запрос</translation>
+    </message>
+    <message>
+        <source>获取授权</source>
+        <translation>Получить лицензию</translation>
+    </message>
+    <message>
+        <source>获取授权：%1</source>
+        <translation>Получить лицензию: %1</translation>
+    </message>
+    <message>
+        <source>赞赏作者</source>
+        <translation>Поддержать автора</translation>
+    </message>
+    <message>
+        <source>赞赏作者：%1</source>
+        <translation>Поддержать автора: %1</translation>
+    </message>
 </context>
 <context>
     <name>PluginGallerySection</name>
@@ -7032,10 +7088,6 @@
         <translation>Библиотека плагинов</translation>
     </message>
     <message>
-        <source>下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official</source>
-        <translation>скачать плагины;установить плагины;обновить плагины;официальные плагины;библиотека;магазин;маркетплейс;галерея;download;install;update;store;marketplace;gallery;official</translation>
-    </message>
-    <message>
         <source>刷新</source>
         <translation>Обновить</translation>
     </message>
@@ -7078,6 +7130,30 @@
     <message>
         <source>剩下的插件都标了不感兴趣</source>
         <translation>Остальные плагины помечены как неинтересные</translation>
+    </message>
+    <message>
+        <source>下载插件;安装插件;更新插件;官方插件;免费插件;付费插件;赞赏;商店;市场;store;gallery;download;official;free;paid;sponsor</source>
+        <translation>скачать плагин;установить плагин;обновить плагин;официальные плагины;бесплатные плагины;платные плагины;поддержать;магазин;каталог</translation>
+    </message>
+    <message>
+        <source>只看免费</source>
+        <translation>Только бесплатные</translation>
+    </message>
+    <message>
+        <source>这一类的免费插件都标了不感兴趣</source>
+        <translation>Все бесплатные плагины в этой категории скрыты</translation>
+    </message>
+    <message>
+        <source>这一类里没有免费插件</source>
+        <translation>В этой категории нет бесплатных плагинов</translation>
+    </message>
+    <message>
+        <source>免费插件都标了不感兴趣</source>
+        <translation>Все бесплатные плагины скрыты</translation>
+    </message>
+    <message>
+        <source>没有找到免费插件</source>
+        <translation>Бесплатные плагины не найдены</translation>
     </message>
 </context>
 <context>
@@ -7372,6 +7448,26 @@
     <message>
         <source>晃动找鼠标</source>
         <translation>Встряхните, чтобы найти мышь</translation>
+    </message>
+    <message>
+        <source>批量音视频工坊</source>
+        <translation>Пакетная медиа-студия</translation>
+    </message>
+    <message>
+        <source>需购买授权</source>
+        <translation>Требуется лицензия</translation>
+    </message>
+    <message>
+        <source>买断或按年</source>
+        <translation>Покупка или подписка</translation>
+    </message>
+    <message>
+        <source>支持 7 天全功能免费试用</source>
+        <translation>Бесплатный 7-дневный пробный период со всеми функциями</translation>
+    </message>
+    <message>
+        <source>¥29 / ¥12/年</source>
+        <translation>$4.99 / $1.99/год</translation>
     </message>
 </context>
 <context>
@@ -22286,6 +22382,86 @@
     <message>
         <source>审核状态未标注</source>
         <translation>Статус проверки не указан</translation>
+    </message>
+    <message>
+        <source>永久买断</source>
+        <translation>Разовая покупка</translation>
+    </message>
+    <message>
+        <source>按年付费</source>
+        <translation>Годовая подписка</translation>
+    </message>
+    <message>
+        <source>买断或按年</source>
+        <translation>Покупка или подписка</translation>
+    </message>
+    <message>
+        <source>含付费</source>
+        <translation>Есть платные</translation>
+    </message>
+    <message>
+        <source>含付费 · %1</source>
+        <translation>Платные · %1</translation>
+    </message>
+    <message>
+        <source>付费买断</source>
+        <translation>Платный</translation>
+    </message>
+    <message>
+        <source>付费授权</source>
+        <translation>Платный</translation>
+    </message>
+    <message>
+        <source>%1 买断</source>
+        <translation>%1 навсегда</translation>
+    </message>
+    <message>
+        <source>%1/年</source>
+        <translation>%1/год</translation>
+    </message>
+    <message>
+        <source>付费 · %1</source>
+        <translation>Платный · %1</translation>
+    </message>
+    <message>
+        <source>含付费功能</source>
+        <translation>Есть платные функции</translation>
+    </message>
+    <message>
+        <source>需购买授权</source>
+        <translation>Требуется лицензия</translation>
+    </message>
+    <message>
+        <source>未审核的闭源原生插件</source>
+        <translation>Непроверенный закрытый нативный плагин</translation>
+    </message>
+    <message>
+        <source>源码未公开（闭源）</source>
+        <translation>Исходный код закрыт</translation>
+    </message>
+    <message>
+        <source>收费：%1</source>
+        <translation>Оплата: %1</translation>
+    </message>
+    <message>
+        <source>交易与售后由作者及外部平台负责，Win顺 不参与收款</source>
+        <translation>Оплату и поддержку обеспечивает автор на внешней платформе; WinShun не принимает платежи</translation>
+    </message>
+    <message>
+        <source>每日归档免费，加密同步与批量导出需授权</source>
+        <translation>Ежедневный архив бесплатен; шифрованная синхронизация и пакетный экспорт — по лицензии</translation>
+    </message>
+    <message>
+        <source>批量音视频工坊</source>
+        <translation>Пакетная медиа-студия</translation>
+    </message>
+    <message>
+        <source>av 文件：一键批量压制、提取音轨与自定义工作流</source>
+        <translation>av файл: пакетное перекодирование, извлечение аудио и сценарии</translation>
+    </message>
+    <message>
+        <source>支持 7 天全功能免费试用</source>
+        <translation>Бесплатный 7-дневный пробный период со всеми функциями</translation>
     </message>
 </context>
 <context>

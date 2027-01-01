@@ -23,6 +23,15 @@ Rectangle {
     required property string description
     required property string reviewLabel
     required property bool unreviewed
+    required property bool closedSource
+    required property string pricingModel
+    required property bool paid
+    required property string pricingTag
+    required property string pricingTip
+    required property string pricingSummary
+    required property string purchaseUrl
+    required property string sponsorUrl
+    required property bool pricingUpgrade
     required property string author
     required property bool official // Win顺's own: the green 官方 tag
     required property string homepage // an address of the web, or empty: PluginGallery looks at it (GitHub #248)
@@ -62,8 +71,10 @@ Rectangle {
         : stage === "installed" || (stage === "app" && installed) ? qsTr("已安装")
         : hidden ? qsTr("不感兴趣")
         : ""
-    // Where 主页 leads, for its tip: "github.com" of "https://github.com/…".
+    // Where 主页 / 获取授权 / 赞赏作者 lead, for their tips: "github.com" of "https://github.com/…".
     readonly property string homepageHost: homepage.replace(/^https?:\/\/([^\/?#]+).*$/i, "$1")
+    readonly property string purchaseHost: purchaseUrl.replace(/^https?:\/\/([^\/?#]+).*$/i, "$1")
+    readonly property string sponsorHost: sponsorUrl.replace(/^https?:\/\/([^\/?#]+).*$/i, "$1")
     readonly property bool waiting: stage === "update" && staged.length > 0 && !busy // put in place at the next start, or now
     // The tip of the "i" by the name: what need not be read to choose (it is asked again when installing).
     readonly property bool anyRisky: permissions.some(p => p.risky)
@@ -75,6 +86,8 @@ Rectangle {
             lines.push(problemText.text, "")
         if (reviewLabel.length > 0)
             lines.push(reviewLabel)
+        if (pricingSummary.length > 0)
+            lines.push(pricingSummary)
         if (author.length > 0)
             lines.push(qsTr("作者：%1").arg(author))
         if (installs.length > 0)
@@ -211,16 +224,18 @@ Rectangle {
                         }
                     }
                 }
-                Row { // the version and who made it, its state here; Win顺's own: 官方
+                Row { // the version and who made it, its state here; Win顺's own: 官方; paid/freemium: pricing tag
                     width: parent.width
                     height: Theme.snapUp(Math.max(metaText.implicitHeight, statusText.visible ? statusText.implicitHeight : 0,
-                                                  officialTag.visible ? officialTag.height : 0), entry.pixelRatio)
+                                                  officialTag.visible ? officialTag.height : 0,
+                                                  pricingTagItem.visible ? pricingTagItem.height : 0), entry.pixelRatio)
 
                     Text {
                         id: metaText
                         y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
-                        width: Math.min(implicitWidth, parent.width - (statusText.visible ? statusText.width : 0)
-                                                        - (officialTag.visible ? 6 + officialTag.width : 0))
+                        width: Math.max(0, Math.min(implicitWidth, parent.width - (statusText.visible ? statusText.width : 0)
+                                                        - (officialTag.visible ? 6 + officialTag.width : 0)
+                                                        - (pricingTagItem.visible ? 6 + pricingTagItem.width : 0)))
                         height: Theme.snapUp(implicitHeight, entry.pixelRatio)
                         text: [entry.version, entry.author].filter(t => t.length > 0).join(" · ")
                         textFormat: Text.PlainText
@@ -253,6 +268,30 @@ Rectangle {
                         dpr: entry.pixelRatio
                         tone: "success"
                         text: qsTr("官方")
+                    }
+                    Item { // the gap before the pricing tag
+                        visible: pricingTagItem.visible
+                        width: 6
+                        height: 1
+                    }
+                    Tag {
+                        id: pricingTagItem
+                        objectName: "pluginPricing-" + entry.pluginId
+                        anchors.verticalCenter: undefined
+                        y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
+                        visible: entry.pricingTag.length > 0
+                        width: Math.min(implicitWidth, Math.max(96, Math.floor(parent.width * 0.65)))
+                        dpr: entry.pixelRatio
+                        tone: "caution"
+                        text: entry.pricingTag
+
+                        HoverHandler { id: pricingHover }
+                        HoverTip {
+                            target: pricingHover.hovered && entry.pricingTip.length > 0 ? pricingTagItem : null
+                            dpr: entry.pixelRatio
+                            maxWidth: 320
+                            text: entry.pricingTip
+                        }
                     }
                 }
             }
@@ -303,6 +342,7 @@ Rectangle {
             width: parent.width
             text: entry.problem.length > 0 ? entry.problem
                 : entry.stage === "app" ? qsTr("要 Win顺 %1 或更新的版本，可以在“常规”里检查更新").arg(entry.minWinShun)
+                : entry.stage === "update" && entry.pricingUpgrade ? qsTr("新版本包含付费功能，更新时会先向你说明")
                 : entry.stage === "update" && entry.morePermissions.length > 0 ? qsTr("新版本要更多权限：%1，更新时会问你").arg(entry.morePermissions)
                 : ""
             textFormat: Text.PlainText
@@ -349,7 +389,8 @@ Rectangle {
     Item {
         id: footer
 
-        readonly property bool hasLinks: entry.homepage.length > 0 || entry.hasReadme || entry.hasNotes || hideButton.visible
+        readonly property bool hasLinks: entry.homepage.length > 0 || entry.hasReadme || entry.hasNotes
+            || entry.purchaseUrl.length > 0 || entry.sponsorUrl.length > 0 || hideButton.visible
         readonly property bool hasActions: entry.hasSettingsAction || entry.hasPrimaryAction
         readonly property bool stacked: hasLinks && hasActions
             && (linksRow.x + linksRow.implicitWidth + 8 + actionsRow.implicitWidth > width)
@@ -421,6 +462,46 @@ Rectangle {
                     target: notesHover.hovered ? notesButton : null
                     dpr: entry.pixelRatio
                     text: qsTr("%1 更新内容").arg(entry.version)
+                }
+            }
+            FlatButton { // 获取授权: external https:// purchase or license page
+                id: purchaseButton
+                dpr: entry.pixelRatio
+                objectName: "pluginPurchase-" + entry.pluginId
+                visible: entry.purchaseUrl.length > 0
+                implicitWidth: 28
+                implicitHeight: 28
+                flat: true
+                opacity: purchaseHover.hovered || activeFocus ? 1 : 0.65
+                glyph: "ph:shopping-bag"
+                Accessible.name: qsTr("获取授权")
+                onClicked: entry.gallery.openPurchaseUrl(entry.pluginId)
+                HoverHandler { id: purchaseHover }
+                HoverTip {
+                    target: purchaseHover.hovered ? purchaseButton : null
+                    dpr: entry.pixelRatio
+                    maxWidth: 320
+                    text: qsTr("获取授权：%1").arg(entry.purchaseHost)
+                }
+            }
+            FlatButton { // 赞赏作者: optional external https:// sponsor or donation page
+                id: sponsorButton
+                dpr: entry.pixelRatio
+                objectName: "pluginSponsor-" + entry.pluginId
+                visible: entry.sponsorUrl.length > 0
+                implicitWidth: 28
+                implicitHeight: 28
+                flat: true
+                opacity: sponsorHover.hovered || activeFocus ? 1 : 0.55
+                glyph: "ph:heart"
+                Accessible.name: qsTr("赞赏作者")
+                onClicked: entry.gallery.openSponsorUrl(entry.pluginId)
+                HoverHandler { id: sponsorHover }
+                HoverTip {
+                    target: sponsorHover.hovered ? sponsorButton : null
+                    dpr: entry.pixelRatio
+                    maxWidth: 320
+                    text: qsTr("赞赏作者：%1").arg(entry.sponsorHost)
                 }
             }
             FlatButton { // 不感兴趣 (GitHub #442): out of the list, one not installed; again: back in it

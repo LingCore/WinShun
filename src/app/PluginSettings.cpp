@@ -148,6 +148,8 @@ QVariant PluginListModel::data(const QModelIndex& index, int role) const
     case ProgressRole: return c.progress;
     case ReportActionsRole: return c.reportActions;
     case OfficialRole: return plugin::officialPluginId(c.id);
+    case PurchaseUrlRole: return c.purchaseUrl;
+    case SponsorUrlRole: return c.sponsorUrl;
     }
     return {};
 }
@@ -161,7 +163,7 @@ QHash<int, QByteArray> PluginListModel::roleNames() const
         {AiExposeRole, "aiExpose"}, {AiEnabledRole, "aiEnabled"}, {AiNoteRole, "aiNote"}, {WebSearchRole, "webSearch"},
         {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {FeedbackRole, "feedback"}, {StagedRole, "staged"},
         {ReportRole, "report"}, {ReportToneRole, "reportTone"}, {ProgressRole, "progress"}, {ReportActionsRole, "reportActions"},
-        {OfficialRole, "official"}};
+        {OfficialRole, "official"}, {PurchaseUrlRole, "purchaseUrl"}, {SponsorUrlRole, "sponsorUrl"}};
 }
 
 bool PluginListModel::setCards(std::vector<Card> cards)
@@ -702,6 +704,10 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
     // library entry's repository, else where its homepage is.
     if (const QString feedback = plugin::gallery::issuesAddress(repo, c.homepage); readme::webLink(feedback))
         c.feedback = feedback;
+    if (const QString purchase = m_gallery.purchaseUrlOf(id); plugin::gallery::isSafeHttpsUrl(purchase))
+        c.purchaseUrl = purchase;
+    if (const QString sponsor = m_gallery.sponsorUrlOf(id); plugin::gallery::isSafeHttpsUrl(sponsor))
+        c.sponsorUrl = sponsor;
     // The AI: what the manifest offers, the card's switch, and what the AI
     // actually gets (the master switch on the AI page gates it all).
     c.aiExpose = m.aiExpose;
@@ -1342,7 +1348,7 @@ PluginInstalled PluginSettings::notInstalled(const QString& id, const QString& m
 }
 
 PluginInstalled PluginSettings::installFrom(const QString& given, const QString& expectedId, const QString& name, bool enableAfterInstall,
-    bool unreviewed)
+    const LibraryNotice& notice)
 {
     if (!m_host)
         return {};
@@ -1368,11 +1374,24 @@ PluginInstalled PluginSettings::installFrom(const QString& given, const QString&
         }
         m_installClaim = id;
     }
+    const bool fromLibrary = !expectedId.isEmpty();
+    const bool purchaseSafe = plugin::gallery::isSafeHttpsUrl(notice.purchaseUrl);
+    const QString purchaseHost = purchaseSafe ? QUrl(notice.purchaseUrl).host() : QString();
+    const auto fillNotice = [&](QVariantMap& info) {
+        info.insert(u"unreviewed"_s, notice.unreviewed);
+        info.insert(u"closedSource"_s, notice.closedSource);
+        info.insert(u"paid"_s, notice.paid);
+        info.insert(u"pricingUpgrade"_s, notice.pricingUpgrade);
+        info.insert(u"pricingHeadline"_s, notice.pricingHeadline);
+        info.insert(u"pricingTrial"_s, notice.pricingTrial);
+        info.insert(u"purchaseAvailable"_s, purchaseSafe);
+        info.insert(u"purchaseHost"_s, purchaseHost);
+    };
     if (const plugin::Entry* e = m_host->catalog().find(id); e && e->source == plugin::Entry::Source::User && e->manifest) {
         const int compared = plugin::compareVersions(candidate->manifest->version, e->manifest->version);
         QVariantMap info {{u"id"_s, id}, {u"name"_s, candidate->manifest->name.pick(m_locale)}, {u"installedVersion"_s, e->manifest->version},
             {u"newVersion"_s, candidate->manifest->version}, {u"downgrade"_s, compared < 0}, {u"same"_s, compared == 0}};
-        info.insert(u"unreviewed"_s, unreviewed);
+        fillNotice(info);
         info.insert(u"homepage"_s, candidate->manifest->homepage);
         info.insert(u"sourceAvailable"_s, readme::webLink(candidate->manifest->homepage));
         // On, and the new version wants a yes to more: one question, 更新并允许 (the old version runs on if it is declined).
@@ -1387,7 +1406,10 @@ PluginInstalled PluginSettings::installFrom(const QString& given, const QString&
             info.insert(u"permissions"_s, permissionRows(*candidate->manifest));
         }
         m_pendingAllow = !more.isEmpty();
-        m_pendingFromLibrary = !expectedId.isEmpty();
+        m_pendingFromLibrary = fromLibrary;
+        m_pendingPaid = notice.paid;
+        m_pendingPricingUpgrade = notice.pricingUpgrade;
+        m_pendingPurchaseUrl = purchaseSafe ? notice.purchaseUrl : QString();
         m_pendingInstall = std::move(candidate);
         m_pendingEnable = enableAfterInstall;
         emit installQuestion(info);
@@ -1396,24 +1418,29 @@ PluginInstalled PluginSettings::installFrom(const QString& given, const QString&
     // A folder of its name that is no installed plugin (an uninstall its
     // program's files survived, the user's own): not put over unasked. The
     // question offers to rename it beside, which deletes nothing (GitHub #253).
+    // Paid/freemium plugins also show a clear notice before first install.
     const bool foreign = plugin::install::obstacle(m_userDir, id) == plugin::install::Obstacle::Foreign;
-    if (unreviewed || foreign) {
+    if (notice.unreviewed || notice.paid || foreign) {
         const auto& manifest = *candidate->manifest;
         QVariantMap info {{u"id"_s, id}, {u"name"_s, manifest.name.pick(m_locale)}, {u"newVersion"_s, manifest.version},
-            {u"newInstall"_s, true}, {u"unreviewed"_s, unreviewed}, {u"homepage"_s, manifest.homepage},
+            {u"newInstall"_s, true}, {u"homepage"_s, manifest.homepage},
             {u"sourceAvailable"_s, readme::webLink(manifest.homepage)}};
+        fillNotice(info);
         if (foreign) {
             m_pendingAside = plugin::install::asideName(m_userDir, id);
             info.insert(u"foreignFolder"_s, QDir::toNativeSeparators(QDir(m_userDir).filePath(id)));
             info.insert(u"asideName"_s, m_pendingAside);
         }
-        m_pendingFromLibrary = !expectedId.isEmpty();
+        m_pendingFromLibrary = fromLibrary;
+        m_pendingPaid = notice.paid;
+        m_pendingPricingUpgrade = notice.pricingUpgrade;
+        m_pendingPurchaseUrl = purchaseSafe ? notice.purchaseUrl : QString();
         m_pendingInstall = std::move(candidate);
         m_pendingEnable = enableAfterInstall;
         emit installQuestion(info);
         return {PluginInstalled::Step::Asking, id, version, {}};
     }
-    return finishInstall(std::move(*candidate), enableAfterInstall);
+    return finishInstall(std::move(*candidate), enableAfterInstall, false, {}, fromLibrary, notice.paid);
 }
 
 void PluginSettings::openPendingFolder()
@@ -1433,13 +1460,18 @@ void PluginSettings::installPending()
         return;
     plugin::install::Candidate candidate = std::move(*m_pendingInstall);
     m_pendingInstall.reset();
-    finishInstall(std::move(candidate), std::exchange(m_pendingEnable, false), std::exchange(m_pendingAllow, false), std::exchange(m_pendingAside, {}));
+    const bool fromLibrary = std::exchange(m_pendingFromLibrary, false);
+    const bool paid = std::exchange(m_pendingPaid, false);
+    m_pendingPricingUpgrade = false;
+    m_pendingPurchaseUrl.clear();
+    finishInstall(std::move(candidate), std::exchange(m_pendingEnable, false), std::exchange(m_pendingAllow, false),
+        std::exchange(m_pendingAside, {}), fromLibrary, paid);
 }
 
 void PluginSettings::declineInstall()
 {
-    // The dialog's no to 更新并允许: the old version was never stopped; this version stops being counted and told of.
-    if (m_pendingInstall && m_pendingAllow && m_pendingFromLibrary && m_updates)
+    // The dialog's no to 更新并允许 or a free->paid upgrade: the old version stays, and this version stops being counted.
+    if (m_pendingInstall && (m_pendingAllow || m_pendingPricingUpgrade) && m_pendingFromLibrary && m_updates)
         m_updates->dismiss(m_pendingInstall->manifest->id, m_pendingInstall->manifest->version);
     cancelInstall();
 }
@@ -1454,11 +1486,14 @@ void PluginSettings::cancelInstall()
     m_pendingEnable = false;
     m_pendingAllow = false;
     m_pendingFromLibrary = false;
+    m_pendingPaid = false;
+    m_pendingPricingUpgrade = false;
+    m_pendingPurchaseUrl.clear();
     m_pendingAside.clear();
 }
 
 PluginInstalled PluginSettings::finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall, bool allow,
-    const QString& asideForeignTo)
+    const QString& asideForeignTo, bool fromLibrary, bool paid)
 {
     const auto releaseIt = qScopeGuard([this] { releaseClaim(); });
     if (!m_host)
@@ -1472,8 +1507,11 @@ PluginInstalled PluginSettings::finishInstall(plugin::install::Candidate candida
     // Where the folder that was no plugin went, said with the result (GitHub #253).
     const QString asideNote = asideForeignTo.isEmpty() ? QString() : tr("。原来的文件夹改名为 %1，留在旁边").arg(asideForeignTo);
     m_host->catalog().scan();
-    if (m_updates)
-        m_updates->forget(id); // what was kept for the old version (after the scan: the new one is what is judged)
+    if (m_updates) {
+        m_updates->forget(id, !fromLibrary); // what was kept for the old version (after the scan: the new one is what is judged)
+        if (fromLibrary)
+            m_updates->recordPricing(id, paid);
+    }
     if (allow) { // the yes was given with the question: on as before, and allowed what the new version names
         confirmEnable(id);
         setMessage(tr("已安装 %1 %2").arg(name, candidate.manifest->version) + asideNote);
@@ -1537,7 +1575,7 @@ QString PluginSettings::installUpdate(const QString& path, const QString& id, co
         return error;
     m_host->catalog().scan();
     if (m_updates)
-        m_updates->forget(id);
+        m_updates->forget(id, true);
     rebuild();
     return {};
 }
@@ -1664,6 +1702,12 @@ void PluginSettings::openInstallSource()
         shell::openUrl(m_pendingInstall->manifest->homepage);
 }
 
+void PluginSettings::openInstallPurchase()
+{
+    if (plugin::gallery::isSafeHttpsUrl(m_pendingPurchaseUrl))
+        shell::openUrl(m_pendingPurchaseUrl);
+}
+
 void PluginSettings::openHomepage(const QString& id)
 {
     if (const PluginListModel::Card* c = m_list.card(id); c && readme::webLink(c->homepage)) // again here: see where the card gets it
@@ -1674,6 +1718,18 @@ void PluginSettings::reportProblem(const QString& id)
 {
     if (const PluginListModel::Card* c = m_list.card(id); c && readme::webLink(c->feedback))
         shell::openUrl(c->feedback);
+}
+
+void PluginSettings::openPurchaseUrl(const QString& id)
+{
+    if (const PluginListModel::Card* c = m_list.card(id); c && plugin::gallery::isSafeHttpsUrl(c->purchaseUrl))
+        shell::openUrl(c->purchaseUrl);
+}
+
+void PluginSettings::openSponsorUrl(const QString& id)
+{
+    if (const PluginListModel::Card* c = m_list.card(id); c && plugin::gallery::isSafeHttpsUrl(c->sponsorUrl))
+        shell::openUrl(c->sponsorUrl);
 }
 
 void PluginSettings::openLog()

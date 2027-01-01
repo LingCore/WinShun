@@ -29,6 +29,8 @@ Rectangle {
     required property string author
     required property string homepage
     required property string feedback // its author's issues (or homepage): 向作者反馈问题
+    property string purchaseUrl: ""
+    property string sponsorUrl: ""
     required property string description
     required property bool bundled
     required property bool official // Win顺's own: the green 官方 tag
@@ -1163,6 +1165,8 @@ Rectangle {
         entries: [
             { text: qsTr("说明"), glyph: "", act: () => card.plugins.openReadme(card.pluginId), shown: card.hasReadme, danger: false }, // Document
             { text: qsTr("主页"), glyph: "", act: () => card.plugins.openHomepage(card.pluginId), shown: card.homepage.length > 0, danger: false }, // Link
+            { text: qsTr("获取授权"), glyph: "ph:shopping-bag", act: () => card.plugins.openPurchaseUrl(card.pluginId), shown: card.purchaseUrl.length > 0, danger: false },
+            { text: qsTr("赞赏作者"), glyph: "ph:heart", act: () => card.plugins.openSponsorUrl(card.pluginId), shown: card.sponsorUrl.length > 0, danger: false },
             { text: qsTr("向作者反馈问题"), glyph: "", act: () => card.plugins.reportProblem(card.pluginId), shown: card.feedback.length > 0, danger: false }, // Message
             { text: qsTr("打开文件夹"), glyph: "", act: () => card.plugins.openFolder(card.pluginId), shown: true, danger: false }, // FolderOpen
             { text: qsTr("重新加载"), glyph: "", act: () => card.plugins.reload(card.pluginId), shown: true, danger: false }, // Refresh

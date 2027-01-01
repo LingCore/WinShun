@@ -16,6 +16,7 @@ Window {
     property bool dialogShown: false
     property bool allowShown: false // 更新并允许
     property bool asideShown: false // a folder of the id's name that is no plugin (GitHub #253)
+    property bool paidDialogShown: false // paid/closed-source first-install confirmation
     property bool aiPage: false
     property bool opened: false // two plugins opened (--open): their cards in place of the tiles
 
@@ -111,6 +112,16 @@ Window {
                 id: "ra9fael.findmouse", name: qsTr("晃动找鼠标"), newVersion: "0.2.0", newInstall: true,
                 foreignFolder: "C:\\Users\\me\\AppData\\Local\\WinShun\\plugins\\ra9fael.findmouse",
                 asideName: "ra9fael.findmouse.old-20261108-183000"
+            })
+        }
+        if (preview.paidDialogShown && !preview.aiPage) {
+            dialog.ask("install", {
+                id: "lingcore.prostudio", name: qsTr("批量音视频工坊"), newVersion: "2.1.0", newInstall: true,
+                unreviewed: true, closedSource: true, paid: true, pricingUpgrade: false,
+                pricingHeadline: qsTr("需购买授权") + " · " + qsTr("买断或按年") + " · " + qsTr("¥29 / ¥12/年"),
+                pricingTrial: qsTr("支持 7 天全功能免费试用"),
+                purchaseAvailable: true, purchaseHost: "store.example.com",
+                homepage: "https://github.com/StudioDev/winshun-prostudio", sourceAvailable: true
             })
         }
         if (preview.dialogShown && !preview.aiPage) {

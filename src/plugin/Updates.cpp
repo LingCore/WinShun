@@ -156,6 +156,14 @@ Decision decide(const gallery::Item& item, const Installed& installed, const Pol
         d.why = u"asks for more: %1"_s.arg(d.more.join(u", "_s));
         return d;
     }
+    // Never silently turn a free plugin into a paid/freemium one behind the
+    // user's back: stop and let them review before updating.
+    if (item.pricing.isPaid() && !installed.paid && !officialPluginId(item.id)) {
+        d.action = Action::Ask;
+        d.pricingChanged = true;
+        d.why = u"introduces paid features"_s;
+        return d;
+    }
     if (!policy.automatic || policy.developerMode || installed.developerCopy) {
         d.action = Action::Ask;
         d.why = !policy.automatic ? u"automatic updates are off"_s : policy.developerMode ? u"developer mode"_s : u"a copy in development"_s;

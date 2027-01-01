@@ -121,6 +121,15 @@ QVariant PluginGalleryModel::data(const QModelIndex& index, int role) const
     case InstallsRole: return r.installs;
     case InstallCountRole: return r.installCount;
     case OfficialRole: return plugin::officialPluginId(r.id);
+    case ClosedSourceRole: return r.closedSource;
+    case PricingModelRole: return r.pricingModel;
+    case PaidRole: return r.paid;
+    case PricingTagRole: return r.pricingTag;
+    case PricingTipRole: return r.pricingTip;
+    case PricingSummaryRole: return r.pricingSummary;
+    case PurchaseUrlRole: return r.purchaseUrl;
+    case SponsorUrlRole: return r.sponsorUrl;
+    case PricingUpgradeRole: return r.pricingUpgrade;
     }
     return {};
 }
@@ -135,7 +144,9 @@ QHash<int, QByteArray> PluginGalleryModel::roleNames() const
         {MorePermissionsRole, "morePermissions"}, {HasReadmeRole, "hasReadme"}, {ReadmeBusyRole, "readmeBusy"}, {HasNotesRole, "hasNotes"},
         {InstalledRole, "installed"}, {PluginEnabledRole, "pluginEnabled"}, {SettingsWindowRole, "settingsWindow"},
         {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}, {HiddenRole, "hidden"}, {InstallsRole, "installs"}, {InstallCountRole, "installCount"},
-        {OfficialRole, "official"}};
+        {OfficialRole, "official"}, {ClosedSourceRole, "closedSource"}, {PricingModelRole, "pricingModel"}, {PaidRole, "paid"},
+        {PricingTagRole, "pricingTag"}, {PricingTipRole, "pricingTip"}, {PricingSummaryRole, "pricingSummary"},
+        {PurchaseUrlRole, "purchaseUrl"}, {SponsorUrlRole, "sponsorUrl"}, {PricingUpgradeRole, "pricingUpgrade"}};
 }
 
 void PluginGalleryModel::setRows(std::vector<Row> rows)
@@ -188,6 +199,15 @@ void PluginGalleryModel::setRows(std::vector<Row> rows)
         differs(old.installs != now.installs, InstallsRole);
         differs(old.installCount != now.installCount, InstallCountRole);
         differs(plugin::officialPluginId(old.id) != plugin::officialPluginId(now.id), OfficialRole);
+        differs(old.closedSource != now.closedSource, ClosedSourceRole);
+        differs(old.pricingModel != now.pricingModel, PricingModelRole);
+        differs(old.paid != now.paid, PaidRole);
+        differs(old.pricingTag != now.pricingTag, PricingTagRole);
+        differs(old.pricingTip != now.pricingTip, PricingTipRole);
+        differs(old.pricingSummary != now.pricingSummary, PricingSummaryRole);
+        differs(old.purchaseUrl != now.purchaseUrl, PurchaseUrlRole);
+        differs(old.sponsorUrl != now.sponsorUrl, SponsorUrlRole);
+        differs(old.pricingUpgrade != now.pricingUpgrade, PricingUpgradeRole);
         old = std::move(now);
         const QModelIndex at = index(static_cast<int>(i));
         if (!roles.isEmpty())
@@ -209,7 +229,7 @@ void PluginGalleryModel::setProgress(const QString& id, double progress)
 // ---- the tab's view-model ---------------------------------------------------------
 
 struct PluginGallery::Download {
-    bool unreviewed = false;
+    PluginSettings::LibraryNotice notice;
     bool enableAfterInstall = false;
     bool bulk = false; // 全部更新's: put over the installed one without a question
     int status = 0;
@@ -242,23 +262,94 @@ bool PluginGallery::keeping() const
     return !m_preview && source() == gallery::kIndexUrl;
 }
 
+void PluginGallery::ensureKeptMeta() const
+{
+    if (m_keptMeta)
+        return;
+    m_keptMeta.emplace();
+    QFile file(cachePath());
+    if (keeping() && file.open(QIODevice::ReadOnly)) {
+        if (const std::optional<gallery::Index> kept = gallery::parse(file.read(gallery::kMaxIndexBytes), source(), nullptr)) {
+            for (const gallery::Item& item : kept->items)
+                m_keptMeta->insert(item.id, {item.repo, item.pricing.url, item.pricing.sponsor});
+        }
+    }
+}
+
 QString PluginGallery::repoOf(const QString& id) const
 {
     if (m_hasIndex) {
         const gallery::Item* item = m_index.find(id);
         return item ? item->repo : QString();
     }
-    if (!m_keptRepos) {
-        m_keptRepos.emplace();
-        QFile file(cachePath());
-        if (keeping() && file.open(QIODevice::ReadOnly)) {
-            if (const std::optional<gallery::Index> kept = gallery::parse(file.read(gallery::kMaxIndexBytes), source(), nullptr)) {
-                for (const gallery::Item& item : kept->items)
-                    m_keptRepos->insert(item.id, item.repo);
-            }
-        }
+    ensureKeptMeta();
+    return m_keptMeta->value(id).repo;
+}
+
+QString PluginGallery::purchaseUrlOf(const QString& id) const
+{
+    if (m_hasIndex) {
+        const gallery::Item* item = m_index.find(id);
+        return item ? item->pricing.url : QString();
     }
-    return m_keptRepos->value(id);
+    ensureKeptMeta();
+    return m_keptMeta->value(id).purchaseUrl;
+}
+
+QString PluginGallery::sponsorUrlOf(const QString& id) const
+{
+    if (m_hasIndex) {
+        const gallery::Item* item = m_index.find(id);
+        return item ? item->pricing.sponsor : QString();
+    }
+    ensureKeptMeta();
+    return m_keptMeta->value(id).sponsorUrl;
+}
+
+QString PluginGallery::billingLabel(gallery::Billing billing)
+{
+    switch (billing) {
+    case gallery::Billing::OneTime: return tr("永久买断");
+    case gallery::Billing::Yearly: return tr("按年付费");
+    case gallery::Billing::Both: return tr("买断或按年");
+    case gallery::Billing::Unspecified: break;
+    }
+    return {};
+}
+
+QString PluginGallery::formatPricingTag(const gallery::Pricing& pricing, const QString& locale)
+{
+    if (!pricing.isPaid())
+        return {};
+    const QString price = pricing.price.pick(locale).trimmed();
+    if (pricing.model == gallery::PricingModel::Freemium)
+        return price.isEmpty() ? tr("含付费") : tr("含付费 · %1").arg(price);
+    if (price.isEmpty()) {
+        if (pricing.billing == gallery::Billing::OneTime)
+            return tr("付费买断");
+        if (pricing.billing == gallery::Billing::Yearly)
+            return tr("按年付费");
+        return tr("付费授权");
+    }
+    const bool simplePrice = price.size() <= 10 && !price.contains(u' ') && !price.contains(u'/');
+    if (simplePrice && pricing.billing == gallery::Billing::OneTime)
+        return tr("%1 买断").arg(price);
+    if (simplePrice && pricing.billing == gallery::Billing::Yearly)
+        return tr("%1/年").arg(price);
+    return tr("付费 · %1").arg(price);
+}
+
+QString PluginGallery::formatPricingHeadline(const gallery::Pricing& pricing, const QString& locale)
+{
+    if (!pricing.isPaid())
+        return {};
+    QStringList parts;
+    parts.push_back(pricing.model == gallery::PricingModel::Freemium ? tr("含付费功能") : tr("需购买授权"));
+    if (const QString billing = billingLabel(pricing.billing); !billing.isEmpty())
+        parts.push_back(billing);
+    if (const QString price = pricing.price.pick(locale).trimmed(); !price.isEmpty())
+        parts.push_back(price);
+    return parts.join(u" · "_s);
 }
 
 QString PluginGallery::cachePath() const
@@ -301,7 +392,7 @@ QVariantList PluginGallery::findPlugins(const QString& query, int max, bool dark
     };
     std::vector<Hit> hits;
     for (const PluginGalleryModel::Row& r : m_list.rows()) {
-        if (r.installed || r.stage == u"bundled")
+        if (r.installed || r.stage == u"bundled" || r.pricingModel == u"paid")
             continue;
         settingsmatch::Fields fields;
         fields.title = r.name;
@@ -354,6 +445,8 @@ QVariantList PluginGallery::findPlugins(const QString& query, int max, bool dark
             {u"icon"_s, icon},
             {u"official"_s, plugin::officialPluginId(r.id)},
             {u"installs"_s, r.installCount},
+            {u"paid"_s, r.paid},
+            {u"pricingTag"_s, r.pricingTag},
         });
     }
     return found;
@@ -391,6 +484,15 @@ void PluginGallery::setOfficialOnly(bool on)
     rebuild();
 }
 
+void PluginGallery::setFreeOnly(bool on)
+{
+    if (m_freeOnly == on)
+        return;
+    m_freeOnly = on;
+    emit freeOnlyChanged();
+    rebuild();
+}
+
 QString PluginGallery::order() const
 {
     return m_settings->galleryOrder();
@@ -420,6 +522,10 @@ void PluginGallery::setUpdatesOnly(bool on)
         m_officialOnly = false;
         emit officialOnlyChanged();
     }
+    if (on && m_freeOnly) {
+        m_freeOnly = false;
+        emit freeOnlyChanged();
+    }
     rebuild();
 }
 
@@ -441,6 +547,10 @@ void PluginGallery::setHiddenOnly(bool on)
     if (on && m_officialOnly) {
         m_officialOnly = false;
         emit officialOnlyChanged();
+    }
+    if (on && m_freeOnly) {
+        m_freeOnly = false;
+        emit freeOnlyChanged();
     }
     rebuild();
 }
@@ -668,11 +778,34 @@ void PluginGallery::rebuild()
             r.name = item.name.pick(locale);
             r.description = item.description.pick(locale);
             r.unreviewed = item.needsReviewConsent();
+            r.closedSource = item.closedSource;
             switch (item.review) {
             case gallery::Review::Official: r.reviewLabel = tr("官方插件"); break;
             case gallery::Review::Reviewed: r.reviewLabel = tr("已审核源码"); break;
-            case gallery::Review::UnreviewedNative: r.reviewLabel = tr("未审核的原生插件"); break;
+            case gallery::Review::UnreviewedNative:
+                r.reviewLabel = item.closedSource ? tr("未审核的闭源原生插件") : tr("未审核的原生插件");
+                break;
             case gallery::Review::Unspecified: r.reviewLabel = r.unreviewed ? tr("原生插件 · 审核状态未标注") : tr("审核状态未标注"); break;
+            }
+            r.pricingModel = gallery::pricingModelName(item.pricing.model);
+            r.paid = item.pricing.isPaid();
+            r.purchaseUrl = item.pricing.url;
+            r.sponsorUrl = item.pricing.sponsor;
+            if (r.paid) {
+                r.pricingTag = formatPricingTag(item.pricing, locale);
+                const QString headline = formatPricingHeadline(item.pricing, locale);
+                const QString trial = item.pricing.trial.pick(locale).trimmed();
+                QStringList tipLines {headline};
+                if (!trial.isEmpty())
+                    tipLines.push_back(trial);
+                if (item.closedSource)
+                    tipLines.push_back(tr("源码未公开（闭源）"));
+                r.pricingTip = tipLines.join(u'\n');
+                QStringList summaryLines {tr("收费：%1").arg(headline)};
+                if (!trial.isEmpty())
+                    summaryLines.push_back(trial);
+                summaryLines.push_back(tr("交易与售后由作者及外部平台负责，Win顺 不参与收款"));
+                r.pricingSummary = summaryLines.join(u'\n');
             }
             r.author = item.author;
             r.homepage = offeredHomepage(item.homepage); // from the list fetched
@@ -710,9 +843,11 @@ void PluginGallery::rebuild()
                     }
                 }
                 r.morePermissions = added.join(u"、"_s);
-                // In 全部更新 unless it asks for more (Win顺's own: whatever
+                const bool wasPaid = m_updates && m_updates->knownPaid(item.id);
+                r.pricingUpgrade = item.pricing.isPaid() && !wasPaid && !plugin::officialPluginId(item.id);
+                // In 全部更新 unless it asks for more or turns free -> paid (Win顺's own: whatever
                 // it asks); an unreviewed native one was confirmed when installed.
-                r.allUpdate = r.staged.isEmpty() && (added.isEmpty() || plugin::officialPluginId(item.id));
+                r.allUpdate = r.staged.isEmpty() && (added.isEmpty() || plugin::officialPluginId(item.id)) && !r.pricingUpgrade;
                 // The same set as the badge's number: asked of the service, which also knows what was refused.
                 r.needsYou = m_updates ? m_updates->waiting(item.id) : r.staged.isEmpty();
             }
@@ -740,7 +875,8 @@ void PluginGallery::rebuild()
             r.busy = item.id == m_downloadId;
             r.progress = r.busy ? m_progress : 0;
             r.problem = m_problems.value(item.id);
-            r.words = QStringList {item.id, item.name.zh, item.name.en, item.description.zh, item.description.en, item.keywords.join(u' '), r.reviewLabel}
+            r.words = QStringList {item.id, item.name.zh, item.name.en, item.description.zh, item.description.en, item.keywords.join(u' '),
+                r.reviewLabel, r.pricingTag, r.paid ? u"paid freemium 付费 买断 授权"_s : u"free 免费"_s}
                           .join(u'\n')
                           .toLower();
             r.categories = item.categories;
@@ -792,6 +928,11 @@ void PluginGallery::rebuild()
         m_officialOnly = false;
         emit officialOnlyChanged();
     }
+    m_hasPaid = anyOf([](const PluginGalleryModel::Row& r) { return r.paid; });
+    if (m_freeOnly && !m_hasPaid) {
+        m_freeOnly = false;
+        emit freeOnlyChanged();
+    }
     // 不感兴趣 (GitHub #442): away from the list, never one that is installed all the same.
     const QStringList& away = m_settings->galleryHidden();
     const bool filtering = !m_filter.trimmed().isEmpty();
@@ -808,6 +949,7 @@ void PluginGallery::rebuild()
     for (PluginGalleryModel::Row& r : rows) {
         const bool matches = gallery::fitsFilter(r.words, m_filter) && gallery::inCategory(r.categories, m_category)
             && gallery::matchesOfficial(r.id, m_officialOnly)
+            && gallery::matchesFree(r.paid, m_freeOnly)
             && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou));
         r.shown = matches && gallery::listsHidden(r.hidden, m_hiddenOnly, filtering);
         if (matches && r.hidden && !m_hiddenOnly && !filtering)
@@ -851,11 +993,23 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
     if (row == rows.end() || (row->stage != u"install" && row->stage != u"update"))
         return;
-    // An unreviewed native plugin is confirmed once, when it is installed:
-    // never in bulk then; its updates come as any other's.
+    // An unreviewed native plugin is confirmed once, when it is installed;
+    // a free -> paid update also asks before replacing. Never in bulk then.
     const bool unreviewed = found->needsReviewConsent() && row->stage == u"install";
-    if (bulk && unreviewed)
+    const bool pricingUpgrade = row->stage == u"update" && row->pricingUpgrade;
+    if (bulk && (unreviewed || pricingUpgrade))
         return;
+    PluginSettings::LibraryNotice notice;
+    notice.unreviewed = unreviewed;
+    notice.closedSource = found->closedSource;
+    notice.paid = found->pricing.isPaid();
+    notice.pricingUpgrade = pricingUpgrade;
+    if (notice.paid) {
+        const QString& locale = m_settings->m_locale;
+        notice.pricingHeadline = formatPricingHeadline(found->pricing, locale);
+        notice.pricingTrial = found->pricing.trial.pick(locale).trimmed();
+        notice.purchaseUrl = found->pricing.url;
+    }
     m_problems.remove(id);
     if (found->size > gallery::kMaxPackageBytes) {
         m_problems.insert(id, tr("这个插件包太大（%1 MB），没有下载。").arg(found->size >> 20));
@@ -869,7 +1023,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const quint64 generation = ++m_generation;
     rebuild();
     emit stateChanged();
-    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, unreviewed] {
+    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, notice] {
         // The progress told now and then: a piece of the body each time would flood the page.
         QElapsedTimer sinceTold;
         sinceTold.start();
@@ -888,7 +1042,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
         };
         gallery::Fetched fetched = gallery::fetchPackage(item, webFetcher(kPackageTimeoutMs), progress);
         Download d;
-        d.unreviewed = unreviewed;
+        d.notice = notice;
         d.enableAfterInstall = enableAfterInstall;
         d.bulk = bulk;
         d.status = fetched.status;
@@ -1030,7 +1184,7 @@ void PluginGallery::finishDownload(const QString& id, const Download& d)
     // run events meanwhile (a plugin's program let go of): nothing of the
     // rows is held across it.
     const gallery::Item* item = m_index.find(id);
-    PluginInstalled outcome = m_settings->installFrom(d.path, id, item ? item->name.pick(m_settings->m_locale) : id, d.enableAfterInstall, d.unreviewed);
+    PluginInstalled outcome = m_settings->installFrom(d.path, id, item ? item->name.pick(m_settings->m_locale) : id, d.enableAfterInstall, d.notice);
     QFile::remove(d.path);
     if (id == m_installFor)
         settle(std::move(outcome));
@@ -1233,6 +1387,22 @@ void PluginGallery::openHomepage(const QString& id)
         shell::openUrl(row->homepage);
 }
 
+void PluginGallery::openPurchaseUrl(const QString& id)
+{
+    const std::vector<PluginGalleryModel::Row>& rows = m_list.rows();
+    const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
+    if (row != rows.end() && gallery::isSafeHttpsUrl(row->purchaseUrl))
+        shell::openUrl(row->purchaseUrl);
+}
+
+void PluginGallery::openSponsorUrl(const QString& id)
+{
+    const std::vector<PluginGalleryModel::Row>& rows = m_list.rows();
+    const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
+    if (row != rows.end() && gallery::isSafeHttpsUrl(row->sponsorUrl))
+        shell::openUrl(row->sponsorUrl);
+}
+
 void PluginGallery::openSettings(const QString& id)
 {
     if (m_preview)
@@ -1316,6 +1486,7 @@ void PluginGallery::loadPreview()
         r.installedVersion = u"1.0.2"_s;
         r.keywords = {u"sj"_s};
         r.categories = {u"productivity"_s};
+        r.sponsorUrl = u"https://afdian.com/a/lingcore"_s;
         r.updatable = true;
         r.allUpdate = true;
         rows.push_back(r);
@@ -1336,6 +1507,34 @@ void PluginGallery::loadPreview()
         r.permissions = {permission(plugin::Permission::ClipboardRead), permission(plugin::Permission::FilesWrite)};
         r.needs = tr("需要 Node.js");
         r.needsMissing = true;
+        r.pricingModel = u"freemium"_s;
+        r.paid = true;
+        r.pricingTag = tr("含付费 · %1").arg(u"¥19"_s);
+        r.pricingTip = tr("含付费功能") + u" · "_s + tr("永久买断") + u" · ¥19\n"_s + tr("每日归档免费，加密同步与批量导出需授权");
+        r.pricingSummary = tr("收费：%1").arg(tr("含付费功能") + u" · "_s + tr("永久买断") + u" · ¥19"_s) + u'\n'
+            + tr("每日归档免费，加密同步与批量导出需授权") + u'\n' + tr("交易与售后由作者及外部平台负责，Win顺 不参与收款");
+        r.purchaseUrl = u"https://afdian.com/item/clips-pro"_s;
+        r.words += u"\n"_s + r.pricingTag.toLower() + u"\npaid freemium 付费 买断"_s;
+        rows.push_back(r);
+    }
+    {
+        PluginGalleryModel::Row r = row(u"lingcore.prostudio"_s, tr("批量音视频工坊"), tr("av 文件：一键批量压制、提取音轨与自定义工作流"), u"2.1.0"_s, u"install"_s);
+        r.author = u"StudioDev"_s;
+        r.keywords = {u"av"_s};
+        r.categories = {u"images"_s, u"productivity"_s};
+        r.permissions = {permission(plugin::Permission::FilesRead), permission(plugin::Permission::FilesWrite)};
+        r.unreviewed = true;
+        r.closedSource = true;
+        r.reviewLabel = tr("未审核的闭源原生插件");
+        r.pricingModel = u"paid"_s;
+        r.paid = true;
+        r.pricingTag = tr("%1 买断").arg(u"¥29"_s);
+        r.pricingTip = tr("需购买授权") + u" · "_s + tr("买断或按年") + u" · ¥29 / ¥12/年\n"_s
+            + tr("支持 7 天全功能免费试用") + u'\n' + tr("源码未公开（闭源）");
+        r.pricingSummary = tr("收费：%1").arg(tr("需购买授权") + u" · "_s + tr("买断或按年") + u" · ¥29 / ¥12/年"_s) + u'\n'
+            + tr("支持 7 天全功能免费试用") + u'\n' + tr("交易与售后由作者及外部平台负责，Win顺 不参与收款");
+        r.purchaseUrl = u"https://store.example.com/prostudio"_s;
+        r.words += u"\n"_s + r.pricingTag.toLower() + u"\npaid 付费 买断 授权"_s;
         rows.push_back(r);
     }
     {

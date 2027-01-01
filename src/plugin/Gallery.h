@@ -44,6 +44,26 @@ inline constexpr QStringView kOtherCategory = u"other";
 
 // One plugin of the list.
 enum class Review { Unspecified, Official, Reviewed, UnreviewedNative };
+enum class PricingModel { Free, Freemium, Paid };
+enum class Billing { Unspecified, OneTime, Yearly, Both };
+
+struct Pricing {
+    PricingModel model = PricingModel::Free;
+    Billing billing = Billing::Unspecified;
+    Text price; // short display price (<= 40 chars per locale), e.g. "¥19"
+    Text trial; // short free-scope or trial summary (<= 160 chars per locale)
+    QString url; // https:// purchase or license page (required for freemium/paid)
+    QString sponsor; // https:// optional sponsor / donation page (any model)
+    bool isPaid() const noexcept { return model == PricingModel::Freemium || model == PricingModel::Paid; }
+    friend bool operator==(const Pricing&, const Pricing&) = default;
+};
+
+QString pricingModelName(PricingModel model);
+QString billingName(Billing billing);
+// Strict https:// link check for external purchase and sponsor pages: no http,
+// no file/program path, no userinfo, no control/whitespace, length <= 512.
+bool isSafeHttpsUrl(const QString& address);
+
 struct Item {
     QString id;
     Text name;
@@ -74,6 +94,8 @@ struct Item {
     qint64 size = 0;
     bool bundled = false; // comes with Win顺 and is updated with it
     Review review = Review::Unspecified;
+    Pricing pricing;
+    bool closedSource = false; // unreviewed native paid/freemium plugin without public source
     bool needsReviewConsent() const noexcept
     {
         return review == Review::UnreviewedNative || (review == Review::Unspecified && program == Program::Exe && !bundled);
@@ -122,6 +144,12 @@ bool inCategory(const QStringList& categories, QStringView chosen);
 constexpr bool matchesOfficial(QStringView id, bool officialOnly) noexcept
 {
     return !officialOnly || officialPluginId(id);
+}
+// Whether a plugin matches the 插件库's 只看免费 filter: all of them when off,
+// only free plugins (including free + sponsor) when on.
+constexpr bool matchesFree(bool paid, bool freeOnly) noexcept
+{
+    return !freeOnly || !paid;
 }
 
 // How the 插件库 is ordered (its 排序): the most installed first, the last

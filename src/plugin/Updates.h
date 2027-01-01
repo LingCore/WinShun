@@ -47,6 +47,7 @@ struct Installed {
     const Manifest* manifest = nullptr; // the user's copy; nothing when it cannot be read
     bool developerCopy = false; // developerCopy(): a link or a repository
     bool enabled = false; // switched on
+    bool paid = false; // installed copy was already known/accepted as freemium or paid
     QStringList confirmed; // the permissions the user said yes to
 };
 
@@ -62,6 +63,7 @@ struct Decision {
     Action action = Action::None;
     QStringList more; // the permissions the list names that the installed one does not
     bool needsConsent = false; // more, and the plugin is on, and the user has not said yes to some of it
+    bool pricingChanged = false; // free -> freemium/paid: never silently auto-updated
     QString why; // for the log
 };
 

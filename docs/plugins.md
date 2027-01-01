@@ -641,3 +641,12 @@ wsbench --mcp-host --plugins D:\plugins --app-dir "C:\Program Files\WinShun"  # 
 ## C++ 异步查询
 
 C++ SDK 提供 `queryAsync(const Query&, std::function<void(Json)>)`，默认同步调用 `queryResult`。异步实现应在协议线程快照设置和语言，每个请求恰好回复一次，并处理 `cancel(queryId)`。在 `shuttingDown()` 和派生类析构函数中取消并等待工作线程退出。请求尚未结束时，工作线程可用 `partial()` 推送结果。线上协议保持兼容。
+
+## 付费插件与赞赏接入
+
+插件库支持社区插件声明自愿赞赏（`sponsor`）或外部正规平台付费授权（`freemium` / `paid`，永久买断、按年付费或两者可选），Win顺 不经手资金、不内嵌第三方静态收款码，也不在下载前拦付费墙：
+
+- **先试后买**：`.wsplugin` 照常托管在公开 GitHub Release（继续走 CNB 国内镜像、SHA256 校验和常规更新），提供可体验的免费基础功能或明确试用期。
+- **激活码存储与购买跳转**：在 `plugin.json` 中声明一个 `password` 型设置项（如 `licenseKey`），由 Win顺 加密保存在 Windows 凭据管理器里（不写 INI、不进备份）；搭配常驻插件的 `winshun/status` 状态按钮返回 `openUrl("https://…")` 打开作者的正规商品页（爱发电、面包多、Lemon Squeezy、Gumroad 等），用户购码后粘贴即可激活。
+- **永久买断建议离线验签**：使用 Ed25519 公钥在插件本地校验作者签发的激活码（附带邮箱/授权类型/可选到期时间），确保断网或作者服务器停运后，买断用户依然可永久使用。
+- **插件库条目**：在 `WinShun-plugins` 条目中填写 `pricing`（`model`、`billing`、`price`、`trial`、`url`、`sponsor`），含付费插件须设 `minWinShun >= 0.99.41`；未审核原生付费插件如需闭源，须显式标 `"closedSource": true` 且仍须在公开 GitHub 仓库托管 Release 与 Issues。详见插件库的 [CONTRIBUTING.md](https://github.com/LingCore/WinShun-plugins/blob/main/CONTRIBUTING.md)。

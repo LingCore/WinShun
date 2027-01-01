@@ -134,10 +134,12 @@ public:
     QString stagedVersion(const QString& id) const;
     QString problem(const QString& id) const;
     QStringList more(const QString& id) const; // permissions the listed version adds
+    bool knownPaid(const QString& id) const; // installed copy was already known/accepted as freemium or paid
+    void recordPricing(const QString& id, bool paid); // remember accepted pricing after a library install/update
     bool claim(const QString& id); // false: someone else is changing this plugin
     void release(const QString& id);
     bool claimed(const QString& id) const;
-    void forget(const QString& id); // after an uninstall or a manual install: what is remembered of the plugin goes
+    void forget(const QString& id, bool keepPricing = false); // after an uninstall or a manual install: what is remembered of the plugin goes
     void dismiss(const QString& id, const QString& version); // the user said no to this version
     QString applyNow(const QString& id); // a staged version, now: its program is stopped. Empty or why not
     void checkNow(); // fetches the list (whatever the clock says)

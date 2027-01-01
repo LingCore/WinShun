@@ -48,6 +48,15 @@ public:
         QString description;
         QString reviewLabel;
         bool unreviewed = false;
+        bool closedSource = false;
+        QString pricingModel; // free | freemium | paid
+        bool paid = false; // freemium or paid
+        QString pricingTag; // compact tag on the tile, e.g. "含付费 · ¥19", "¥29 买断"
+        QString pricingTip; // tooltip on the pricing tag
+        QString pricingSummary; // full transparent description for the "i" tip
+        QString purchaseUrl; // https:// external purchase/license page
+        QString sponsorUrl; // https:// optional sponsor/donation page
+        bool pricingUpgrade = false; // update changes from free to freemium/paid: asks before updating
         QString author;
         QString homepage; // its page on the web, to look at before installing; empty: none given, or not an http(s) address
         QString version; // the list's
@@ -115,6 +124,15 @@ public:
         InstallsRole,
         InstallCountRole,
         OfficialRole, // Win顺's own (plugin::officialPluginId): the green 官方 tag
+        ClosedSourceRole,
+        PricingModelRole,
+        PaidRole,
+        PricingTagRole,
+        PricingTipRole,
+        PricingSummaryRole,
+        PurchaseUrlRole,
+        SponsorUrlRole,
+        PricingUpgradeRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -149,6 +167,8 @@ class PluginGallery : public QObject {
     Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged FINAL) // the kind listed alone; empty: all
     Q_PROPERTY(bool officialOnly READ officialOnly WRITE setOfficialOnly NOTIFY officialOnlyChanged FINAL) // 只看官方: Win顺's own alone
     Q_PROPERTY(bool hasOfficial READ hasOfficial NOTIFY listChanged FINAL) // at least one official plugin in the list
+    Q_PROPERTY(bool freeOnly READ freeOnly WRITE setFreeOnly NOTIFY freeOnlyChanged FINAL) // 只看免费: exclude paid/freemium plugins
+    Q_PROPERTY(bool hasPaid READ hasPaid NOTIFY listChanged FINAL) // at least one paid/freemium plugin in the list
     Q_PROPERTY(bool hasHiddenMatches READ hasHiddenMatches NOTIFY listChanged FINAL) // matching rows exist, all put away as 不感兴趣
     // 排序: installs (the most installed first), newest (the last listed) or updated; kept in the settings.
     Q_PROPERTY(QString order READ order WRITE setOrder NOTIFY orderChanged FINAL)
@@ -189,6 +209,9 @@ public:
     bool officialOnly() const { return m_officialOnly; }
     void setOfficialOnly(bool on);
     bool hasOfficial() const { return m_hasOfficial; }
+    bool freeOnly() const { return m_freeOnly; }
+    void setFreeOnly(bool on);
+    bool hasPaid() const { return m_hasPaid; }
     bool hasHiddenMatches() const { return m_hasHiddenMatches; }
     QString order() const;
     void setOrder(const QString& order);
@@ -224,11 +247,15 @@ public:
     Q_INVOKABLE void openReadme(const QString& id); // the entry's 说明: its README, fetched and shown as the installed ones' is (GitHub #304)
     Q_INVOKABLE void openNotes(const QString& id); // 更新内容: what changed in the list's version (GitHub #337)
     Q_INVOKABLE void openHomepage(const QString& id); // the entry's 主页: the plugin's own page, in the browser (GitHub #248)
+    Q_INVOKABLE void openPurchaseUrl(const QString& id); // the entry's 获取授权: external https:// purchase/license page
+    Q_INVOKABLE void openSponsorUrl(const QString& id); // the entry's 赞赏作者: external https:// sponsor/donation page
     Q_INVOKABLE void openSettings(const QString& id); // the installed plugin's own standalone settings window (settingsWindow)
     // Uninstalled plugins in the cached/offline library that fit `query` (by
     // name, pinyin, keywords, category or description), best first, at most
     // `max`: [{id, name, description, icon, official, installs}]. Never hits the network.
     Q_INVOKABLE QVariantList findPlugins(const QString& query, int max = 4, bool dark = false);
+    static QString formatPricingTag(const plugin::gallery::Pricing& pricing, const QString& locale);
+    static QString formatPricingHeadline(const plugin::gallery::Pricing& pricing, const QString& locale);
     // Reads the cached plugin-index.json (else the offline setup's index) with
     // no network I/O. Used by the launcher's help/settings search too.
     static std::optional<plugin::gallery::Index> loadLocalIndex(const QString& cachePath, const QString& appDir);
@@ -242,6 +269,10 @@ public:
     // its problems go (PluginSettings, 向作者反馈问题): the list shown, else
     // the copy kept from the last fetch (read once); empty: not listed.
     QString repoOf(const QString& id) const;
+    // External https:// purchase and sponsor links from the library (or kept cache),
+    // for the installed plugin card's "…" menu.
+    QString purchaseUrlOf(const QString& id) const;
+    QString sponsorUrlOf(const QString& id) const;
 
     // The rows again: the list, or what is installed (the catalog), or the
     // language changed.
@@ -254,6 +285,7 @@ signals:
     void filterChanged();
     void categoryChanged();
     void officialOnlyChanged();
+    void freeOnlyChanged();
     void orderChanged();
     void updatesOnlyChanged();
     void hiddenOnlyChanged();
@@ -288,7 +320,14 @@ private:
     QDateTime m_listTime; // when the list shown was fetched (the kept copy's time until this run fetches it)
     QElapsedTimer m_fetchedThisRun; // invalid: not fetched in this run
     bool m_cacheRead = false;
-    mutable std::optional<QHash<QString, QString>> m_keptRepos; // repoOf before the list is read
+    struct KeptEntry {
+        QString repo;
+        QString purchaseUrl;
+        QString sponsorUrl;
+    };
+    void ensureKeptMeta() const;
+    static QString billingLabel(plugin::gallery::Billing billing);
+    mutable std::optional<QHash<QString, KeptEntry>> m_keptMeta; // repoOf / purchaseUrlOf / sponsorUrlOf before the list is read
     bool m_active = false;
     bool m_fetching = false;
     QString m_problem;
@@ -298,6 +337,8 @@ private:
     QVariantList m_categories;
     bool m_officialOnly = false;
     bool m_hasOfficial = false;
+    bool m_freeOnly = false;
+    bool m_hasPaid = false;
     bool m_hasHiddenMatches = false;
     bool m_updatesOnly = false;
     bool m_hiddenOnly = false;

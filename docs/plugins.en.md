@@ -596,3 +596,12 @@ Declare `"searchPlaceholder": true` on a resident plugin with `start: "eager"` a
 ## Asynchronous C++ queries
 
 The C++ SDK supports `queryAsync(const Query&, std::function<void(Json)>)`. Its default calls `queryResult` synchronously. An asynchronous implementation snapshots settings and locale on the protocol thread, replies exactly once, handles `cancel(queryId)`, and joins workers in `shuttingDown()` and the derived destructor. A worker can send `partial()` results while the request is pending. The wire protocol is unchanged.
+
+## Paid plugins and sponsorship
+
+The plugin library supports optional sponsor links (`sponsor`) and externally licensed community plugins (`freemium` / `paid`, with `one-time`, `yearly`, or `both` billing). WinShun never processes payments, never embeds third-party static QR codes, and keeps package downloads free to try:
+
+- **Try before buying**: `.wsplugin` packages stay on public GitHub Releases (preserving CNB mirror acceleration, SHA-256 verification, and regular updates) and provide usable free features or a clear trial period.
+- **License key storage & purchase flow**: declare a `password` setting (such as `licenseKey`) in `plugin.json` so WinShun stores it encrypted in Windows Credential Manager (never in INI or backups), and optionally offer a `winshun/status` action returning `openUrl("https://…")` to open the author's external storefront (e.g. Lemon Squeezy, Gumroad, Afdian).
+- **Offline-friendly one-time licenses**: for one-time purchases, prefer locally verifiable signed keys (such as Ed25519) so paying users keep working offline even if a license server shuts down.
+- **Library entry**: declare `pricing` (`model`, `billing`, `price`, `trial`, `url`, `sponsor`) in your `WinShun-plugins` entry with `minWinShun >= 0.99.41` for paid/freemium plugins; closed-source unreviewed native paid plugins must set `"closedSource": true` while still hosting Releases and Issues in a public GitHub repository. See [CONTRIBUTING.md](https://github.com/LingCore/WinShun-plugins/blob/main/CONTRIBUTING.md).

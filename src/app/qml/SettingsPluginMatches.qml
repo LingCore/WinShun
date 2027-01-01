@@ -137,13 +137,17 @@ Column {
 
                             Row {
                                 width: parent.width
-                                height: Theme.snapUp(Math.max(nameText.implicitHeight, officialTag.visible ? officialTag.height : 0), root.dpr)
+                                height: Theme.snapUp(Math.max(nameText.implicitHeight,
+                                                              officialTag.visible ? officialTag.height : 0,
+                                                              pricingTag.visible ? pricingTag.height : 0), root.dpr)
                                 spacing: 6
 
                                 Text {
                                     id: nameText
                                     y: Theme.snap((parent.height - height) / 2, root.dpr)
-                                    width: Math.min(implicitWidth, parent.width - (officialTag.visible ? officialTag.width + parent.spacing : 0))
+                                    width: Math.max(0, Math.min(implicitWidth, parent.width
+                                        - (officialTag.visible ? officialTag.width + parent.spacing : 0)
+                                        - (pricingTag.visible ? pricingTag.width + parent.spacing : 0)))
                                     text: row.modelData.name
                                     textFormat: Text.PlainText
                                     color: Theme.text
@@ -158,6 +162,15 @@ Column {
                                     dpr: root.dpr
                                     tone: "success"
                                     text: qsTr("官方")
+                                }
+
+                                Tag {
+                                    id: pricingTag
+                                    y: Theme.snap((parent.height - height) / 2, root.dpr)
+                                    visible: (row.modelData.pricingTag ?? "").length > 0
+                                    dpr: root.dpr
+                                    tone: "caution"
+                                    text: row.modelData.pricingTag ?? ""
                                 }
                             }
 

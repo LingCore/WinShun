@@ -247,6 +247,7 @@ updates::Installed PluginUpdates::installedOf(const plugin::Entry& entry) const
     in.developerCopy = updates::developerCopy(entry.dir);
     const auto [enabled, confirmed] = m_switches.value(entry.id);
     in.enabled = enabled;
+    in.paid = knownPaid(entry.id);
     in.confirmed = confirmed;
     return in;
 }
@@ -441,6 +442,21 @@ QStringList PluginUpdates::more(const QString& id) const
     return m_verdicts.value(id).decision.more;
 }
 
+bool PluginUpdates::knownPaid(const QString& id) const
+{
+    return state().value(key("Paid", id)).toBool();
+}
+
+void PluginUpdates::recordPricing(const QString& id, bool paid)
+{
+    ini::Store& s = state();
+    if (paid)
+        s.setValue(key("Paid", id), true);
+    else
+        s.remove(key("Paid", id));
+    evaluate(false);
+}
+
 bool PluginUpdates::claim(const QString& id)
 {
     if (m_claims.contains(id))
@@ -472,12 +488,14 @@ void PluginUpdates::clearStage(const QString& id)
     armQuiet();
 }
 
-void PluginUpdates::forget(const QString& id)
+void PluginUpdates::forget(const QString& id, bool keepPricing)
 {
     clearStage(id);
     ini::Store& s = state();
     for (const char* what : {"Failed", "FailedAt", "Widened", "Dismissed", "Notified"})
         s.remove(key(what, id));
+    if (!keepPricing)
+        s.remove(key("Paid", id));
     m_problems.remove(id);
     evaluate(false);
 }

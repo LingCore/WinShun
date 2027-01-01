@@ -6533,6 +6533,14 @@
         <source>重试启动</source>
         <translation>重試啟動</translation>
     </message>
+    <message>
+        <source>获取授权</source>
+        <translation>取得授權</translation>
+    </message>
+    <message>
+        <source>赞赏作者</source>
+        <translation>讚賞作者</translation>
+    </message>
 </context>
 <context>
     <name>PluginDevSection</name>
@@ -6753,6 +6761,34 @@
         <source>改名并安装</source>
         <translation>改名並安裝</translation>
     </message>
+    <message>
+        <source>已装的是 %1，要装的是 %2。新版本包含付费功能；不同意的话，已装的版本照常用。</source>
+        <translation>已裝的是 %1，要裝的是 %2。新版本包含付費功能；不同意的話，已裝的版本照常用。</translation>
+    </message>
+    <message>
+        <source>含第三方付费功能</source>
+        <translation>含第三方付費功能</translation>
+    </message>
+    <message>
+        <source>下载安装本身免费；付费授权、续费与售后均由作者及外部平台负责，Win顺 不参与收款。</source>
+        <translation>下載安裝本身免費；付費授權、續費與售後均由作者及外部平臺負責，Win順 不參與收款。</translation>
+    </message>
+    <message>
+        <source>这是未审核的闭源原生插件，包含可执行程序或动态库且未公开源码。校验值只能核对下载是否完整，不代表代码安全。请自行查看作者仓库并判断是否信任；此类插件每次更新都需要确认。</source>
+        <translation>這是未稽核的閉源原生外掛，包含可執行程式或動態庫且未公開原始碼。校驗值只能核對下載是否完整，不代表程式碼安全。請自行檢視作者儲存庫並判斷是否信任；此類外掛每次更新都需要確認。</translation>
+    </message>
+    <message>
+        <source>了解授权</source>
+        <translation>瞭解授權</translation>
+    </message>
+    <message>
+        <source>查看仓库</source>
+        <translation>檢視儲存庫</translation>
+    </message>
+    <message>
+        <source>打开外部页面：%1</source>
+        <translation>開啟外部頁面：%1</translation>
+    </message>
 </context>
 <context>
     <name>PluginGalleryEntry</name>
@@ -6896,6 +6932,26 @@
         <source>不感兴趣：不再显示在插件库里，以后可以找回</source>
         <translation>不感興趣：不再顯示在外掛庫裡，以後可以找回</translation>
     </message>
+    <message>
+        <source>新版本包含付费功能，更新时会先向你说明</source>
+        <translation>新版本包含付費功能，更新時會先向你說明</translation>
+    </message>
+    <message>
+        <source>获取授权</source>
+        <translation>取得授權</translation>
+    </message>
+    <message>
+        <source>获取授权：%1</source>
+        <translation>取得授權：%1</translation>
+    </message>
+    <message>
+        <source>赞赏作者</source>
+        <translation>讚賞作者</translation>
+    </message>
+    <message>
+        <source>赞赏作者：%1</source>
+        <translation>讚賞作者：%1</translation>
+    </message>
 </context>
 <context>
     <name>PluginGallerySection</name>
@@ -7000,10 +7056,6 @@
         <translation>外掛庫</translation>
     </message>
     <message>
-        <source>下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official</source>
-        <translation>下載外掛;安裝外掛;更新外掛;官方外掛;商店;市場;store;gallery;download;official</translation>
-    </message>
-    <message>
         <source>刷新</source>
         <translation>重新整理</translation>
     </message>
@@ -7046,6 +7098,30 @@
     <message>
         <source>剩下的插件都标了不感兴趣</source>
         <translation>剩下的外掛都標了不感興趣</translation>
+    </message>
+    <message>
+        <source>下载插件;安装插件;更新插件;官方插件;免费插件;付费插件;赞赏;商店;市场;store;gallery;download;official;free;paid;sponsor</source>
+        <translation>下載外掛;安裝外掛;更新外掛;官方外掛;免費外掛;付費外掛;讚賞;商店;市場;store;gallery;download;official;free;paid;sponsor</translation>
+    </message>
+    <message>
+        <source>只看免费</source>
+        <translation>只看免費</translation>
+    </message>
+    <message>
+        <source>这一类的免费插件都标了不感兴趣</source>
+        <translation>這一類的免費外掛都標了不感興趣</translation>
+    </message>
+    <message>
+        <source>这一类里没有免费插件</source>
+        <translation>這一類裡沒有免費外掛</translation>
+    </message>
+    <message>
+        <source>免费插件都标了不感兴趣</source>
+        <translation>免費外掛都標了不感興趣</translation>
+    </message>
+    <message>
+        <source>没有找到免费插件</source>
+        <translation>沒有找到免費外掛</translation>
     </message>
 </context>
 <context>
@@ -7309,6 +7385,26 @@
     <message>
         <source>晃动找鼠标</source>
         <translation>晃動找滑鼠</translation>
+    </message>
+    <message>
+        <source>批量音视频工坊</source>
+        <translation>批次音影片工坊</translation>
+    </message>
+    <message>
+        <source>需购买授权</source>
+        <translation>需購買授權</translation>
+    </message>
+    <message>
+        <source>买断或按年</source>
+        <translation>買斷或按年</translation>
+    </message>
+    <message>
+        <source>¥29 / ¥12/年</source>
+        <translation>¥29 / ¥12/年</translation>
+    </message>
+    <message>
+        <source>支持 7 天全功能免费试用</source>
+        <translation>支援 7 天全功能免費試用</translation>
     </message>
 </context>
 <context>
@@ -21990,6 +22086,86 @@
     <message>
         <source>审核状态未标注</source>
         <translation>稽核狀態未標註</translation>
+    </message>
+    <message>
+        <source>永久买断</source>
+        <translation>永久買斷</translation>
+    </message>
+    <message>
+        <source>按年付费</source>
+        <translation>按年付費</translation>
+    </message>
+    <message>
+        <source>买断或按年</source>
+        <translation>買斷或按年</translation>
+    </message>
+    <message>
+        <source>含付费</source>
+        <translation>含付費</translation>
+    </message>
+    <message>
+        <source>含付费 · %1</source>
+        <translation>含付費 · %1</translation>
+    </message>
+    <message>
+        <source>付费买断</source>
+        <translation>付費買斷</translation>
+    </message>
+    <message>
+        <source>付费授权</source>
+        <translation>付費授權</translation>
+    </message>
+    <message>
+        <source>%1 买断</source>
+        <translation>%1 買斷</translation>
+    </message>
+    <message>
+        <source>%1/年</source>
+        <translation>%1/年</translation>
+    </message>
+    <message>
+        <source>付费 · %1</source>
+        <translation>付費 · %1</translation>
+    </message>
+    <message>
+        <source>含付费功能</source>
+        <translation>含付費功能</translation>
+    </message>
+    <message>
+        <source>需购买授权</source>
+        <translation>需購買授權</translation>
+    </message>
+    <message>
+        <source>未审核的闭源原生插件</source>
+        <translation>未稽核的閉源原生外掛</translation>
+    </message>
+    <message>
+        <source>源码未公开（闭源）</source>
+        <translation>原始碼未公開（閉源）</translation>
+    </message>
+    <message>
+        <source>收费：%1</source>
+        <translation>收費：%1</translation>
+    </message>
+    <message>
+        <source>交易与售后由作者及外部平台负责，Win顺 不参与收款</source>
+        <translation>交易與售後由作者及外部平臺負責，Win順 不參與收款</translation>
+    </message>
+    <message>
+        <source>每日归档免费，加密同步与批量导出需授权</source>
+        <translation>每日歸檔免費，加密同步與批次匯出需授權</translation>
+    </message>
+    <message>
+        <source>批量音视频工坊</source>
+        <translation>批次音影片工坊</translation>
+    </message>
+    <message>
+        <source>av 文件：一键批量压制、提取音轨与自定义工作流</source>
+        <translation>av 檔案：一鍵批次壓制、提取音軌與自定義工作流</translation>
+    </message>
+    <message>
+        <source>支持 7 天全功能免费试用</source>
+        <translation>支援 7 天全功能免費試用</translation>
     </message>
 </context>
 <context>

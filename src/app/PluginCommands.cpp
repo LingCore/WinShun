@@ -232,6 +232,22 @@ void PluginCommands::search(const QJsonObject& arguments, Done done)
                         o.insert(u"installed"_s, local.userVersion);
                     if (!item.minWinShun.isEmpty())
                         o.insert(u"min_winshun"_s, item.minWinShun);
+                    if (item.pricing.isPaid() || !item.pricing.sponsor.isEmpty()) {
+                        QJsonObject pricing {{u"model"_s, gallery::pricingModelName(item.pricing.model)}};
+                        if (const QString billing = gallery::billingName(item.pricing.billing); !billing.isEmpty())
+                            pricing.insert(u"billing"_s, billing);
+                        if (const QString price = item.pricing.price.pick(locale).trimmed(); !price.isEmpty())
+                            pricing.insert(u"price"_s, price);
+                        if (const QString trial = item.pricing.trial.pick(locale).trimmed(); !trial.isEmpty())
+                            pricing.insert(u"trial"_s, trial);
+                        if (!item.pricing.url.isEmpty())
+                            pricing.insert(u"url"_s, item.pricing.url);
+                        if (!item.pricing.sponsor.isEmpty())
+                            pricing.insert(u"sponsor"_s, item.pricing.sponsor);
+                        o.insert(u"pricing"_s, pricing);
+                    }
+                    if (item.closedSource)
+                        o.insert(u"closed_source"_s, true);
                     plugins.push_back(o);
                 }
                 const QLocale shown(locale);

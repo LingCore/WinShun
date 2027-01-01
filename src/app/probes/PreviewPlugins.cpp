@@ -91,6 +91,7 @@ int runPlugins(const QStringList& args)
     const bool aiPage = valueAfter(args, u"--page") == u"ai"; // the AI 助手 page instead (its plugin switches)
     const bool allow = args.contains(u"--dialog-allow"_s); // the 更新并允许 question instead
     const bool aside = args.contains(u"--dialog-aside"_s); // the question over a folder that is no plugin (GitHub #253)
+    const bool paidDialog = args.contains(u"--paid-dialog"_s); // paid / closed-source install confirmation dialog
     const bool manyLogs = args.contains(u"--log-many"_s); // the developer log with lines from more plugins than fit a row of tabs (GitHub #256)
     const bool updatesOnly = args.contains(u"--updates"_s); // the 插件库 tab as the badge leads to it
 
@@ -236,6 +237,7 @@ int runPlugins(const QStringList& args)
         {u"dialogShown"_s, dialog},
         {u"allowShown"_s, allow},
         {u"asideShown"_s, aside},
+        {u"paidDialogShown"_s, paidDialog},
         {u"aiPage"_s, aiPage},
         {u"opened"_s, args.contains(u"--open"_s)},
     });
@@ -365,6 +367,42 @@ int runPlugins(const QStringList& args)
             ok = ok && gallery->officialOnly() && gallery->shownCount() == 1;
         }
         say(u"official filter: %1 of %2 listed (ok=%3)"_s.arg(gallery->shownCount()).arg(total).arg(ok));
+        ok = saveGrab(window, out) && ok;
+        return finish(window, ok);
+    }
+    // --free: the 插件库 filtered to free plugins only (只看免费): clicking
+    // the chip toggles freeOnly, combines with categories, and clicking again
+    // restores all plugins; left on for the saved picture.
+    if (args.contains(u"--free"_s)) {
+        PluginGallery* gallery = editor->plugins()->gallery();
+        QQuickItem* chip = visualNamed(window->contentItem(), u"galleryFree"_s);
+        const auto clickItem = [&](QQuickItem* item) {
+            const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &release);
+            pump(150);
+        };
+        const int total = gallery->count();
+        bool ok = chip != nullptr && chip->isVisible() && gallery->hasPaid() && !gallery->freeOnly();
+        if (ok) {
+            clickItem(chip);
+            const int freeCount = gallery->shownCount();
+            ok = gallery->freeOnly() && freeCount > 0 && freeCount < total;
+            gallery->setCategory(u"images"_s);
+            pump(150);
+            ok = ok && gallery->shownCount() == 0;
+            gallery->setCategory({});
+            pump(150);
+            ok = ok && gallery->shownCount() == freeCount;
+            clickItem(chip);
+            ok = ok && !gallery->freeOnly() && gallery->shownCount() == total;
+            clickItem(chip);
+            settle(window);
+            ok = ok && gallery->freeOnly() && gallery->shownCount() == freeCount;
+        }
+        say(u"free filter: %1 of %2 listed (ok=%3)"_s.arg(gallery->shownCount()).arg(total).arg(ok));
         ok = saveGrab(window, out) && ok;
         return finish(window, ok);
     }
