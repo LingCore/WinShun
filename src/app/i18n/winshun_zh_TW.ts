@@ -2104,6 +2104,10 @@
         <source>自动备份设置与收藏，一键导出迁移，或配合云备份插件同步到 WebDAV / GitHub</source>
         <translation>自動備份設定與收藏，一鍵匯出移轉，或搭配雲端備份外掛同步到 WebDAV / GitHub</translation>
     </message>
+    <message>
+        <source>打开所在位置的备用键</source>
+        <translation>開啟所在位置的備用鍵</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -14478,6 +14482,18 @@
         <source>插件库里的相关功能</source>
         <translation>外掛庫裡的相關功能</translation>
     </message>
+    <message>
+        <source>打开所在位置的备用键</source>
+        <translation>開啟所在位置的備用鍵</translation>
+    </message>
+    <message>
+        <source>打开所在文件夹;打开目录;定位;快捷键;左手;Ctrl+Enter;Ctrl+G</source>
+        <translation>開啟所在資料夾;開啟目錄;定位;快速鍵;左手;Ctrl+Enter;Ctrl+G</translation>
+    </message>
+    <message>
+        <source>仅在搜索框和搜索面板中生效。可设为 Ctrl+G，不影响文件对话框跳转。Ctrl+Enter 仍可用。Backspace 清除，Esc 取消。</source>
+        <translation>僅在搜尋框和搜尋面板中生效。可設為 Ctrl+G，不影響檔案對話方塊跳轉。Ctrl+Enter 仍可用。Backspace 清除，Esc 取消。</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -14932,6 +14948,10 @@
     <message>
         <source>移动窗口；要每次都开在那里，选“上次的位置”</source>
         <translation>移動視窗；要每次都開在那裡，選「上次的位置」</translation>
+    </message>
+    <message>
+        <source>打开所在位置</source>
+        <translation>開啟所在位置</translation>
     </message>
 </context>
 <context>

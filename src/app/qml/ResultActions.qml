@@ -20,6 +20,7 @@ Item {
     // show, in their order, left to right. One not named is on no row
     // (no "delete": GitHub #316); a switch's own button is always there.
     property var order: ["admin", "reveal", "terminal", "copy", "copyPath", "delete"]
+    property string revealKey
     property string previewKey // the preview's shortcut, for its button's tip
     function shows(id: string): bool { return order.indexOf(id) >= 0 }
 
@@ -196,7 +197,7 @@ Item {
             visible: bar.shows("reveal") && bar.host !== null && !bar.host.switchReady && (!bar.host.isApp || bar.host.revealable)
             glyph: "" // OpenFolder
             tip: bar.host !== null && bar.host.packagedApp ? qsTranslate("ResultRow", "打开安装文件夹") : qsTranslate("ResultRow", "打开所在位置")
-            tipShortcut: "Ctrl+Enter"
+            tipShortcut: bar.revealKey || "Ctrl+Enter"
             onClicked: bar.host.actionRequested(bar.host.index, Launcher.Reveal)
         }
         RowAction {

@@ -128,7 +128,7 @@
 |---|---|
 | 双击 `Ctrl` | 打开 / 关闭搜索框。可改成双击 `Alt`、`Shift`，或录制 `Alt+Space` 等组合键，也可直接录制 `Copilot` 键（`Win+Shift+F23`） |
 | `Enter` | 打开 |
-| `Ctrl+Enter` | 打开所在文件夹 |
+| `Ctrl+Enter` | 打开所在文件夹并选中结果，可在「设置 › 结果列表 › 操作习惯」另设备用键 |
 | `Ctrl+Shift+Enter` | 以管理员身份运行 |
 | `Ctrl+1`～`Ctrl+9` | 打开第几项 |
 | `Tab` | 切换范围：全部 / 文件 / 内容（打开了“应用”标签时还有应用） |
@@ -447,7 +447,7 @@ Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's
 |---|---|
 | `Ctrl` twice | Open / close the search box (or Alt or Shift twice, or a shortcut such as `Alt+Space`). You can also record the `Copilot` key (`Win+Shift+F23`). |
 | `Enter` | Open |
-| `Ctrl+Enter` | Show in folder |
+| `Ctrl+Enter` | Show in folder. Add a second shortcut under Settings › Result list › Behavior. |
 | `Ctrl+Shift+Enter` | Run as administrator |
 | `Ctrl+1`…`Ctrl+9` | Open the nth row |
 | `Tab` | Switch scope: All / Files / Content (and Apps when its tab is on) |

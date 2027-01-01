@@ -708,6 +708,12 @@ QVariantList Launcher::menuItems(int row) const
             map.insert(u"danger"_s, true);
         return map;
     };
+    const auto location = [&](const QString& title) {
+        auto item = entry(Reveal, title, revealShortcut(), u"\uE8DA"_s);
+        if (!m_revealHotkey.isEmpty())
+            item.insert(u"alternateShortcut"_s, u"Ctrl+Enter"_s);
+        return item;
+    };
     const QVariantMap separator {{u"separator"_s, true}};
     // The plugins' `files` commands (用局域网发送… and the like) for the row's
     // file or folder, or the whole selection: a group of their own.
@@ -752,7 +758,7 @@ QVariantList Launcher::menuItems(int row) const
         if (any([](const SearchResult& r) {
                 return !r.isApp() || (!r.isWindow() && !r.isPlace() && !r.target.isEmpty()) || !plugin::fileOf(r).isEmpty();
             }))
-            items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
+            items.append(location(tr("打开所在位置")));
         fileCommandItems(items);
         items.append(separator);
         if (any([](const SearchResult& r) { return recyclable(r) && !r.isPlugin(); }))
@@ -877,7 +883,7 @@ QVariantList Launcher::menuItems(int row) const
                 items.append(entry(Open, text, u"Enter"_s, u"\uE8A7"_s));
             }
             if (!file.isEmpty() && p.actions.size() < 2) // Ctrl+Enter: else the plugin's second action
-                items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
+                items.append(location(tr("打开所在位置")));
             items.append(separator);
         }
         items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
@@ -1009,8 +1015,7 @@ QVariantList Launcher::menuItems(int row) const
         else if (r->elevatable && !r->missing && !r->offline)
             items.append(entry(RunAsAdmin, tr("以管理员身份运行"), u"Ctrl+Shift+Enter"_s, u"\uE7EF"_s));
         if (!r->target.isEmpty())
-            items.append(entry(Reveal, r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开所在位置"), u"Ctrl+Enter"_s,
-                u"\uE8DA"_s));
+            items.append(location(r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开所在位置")));
         if (aliasable(*r) && m_results.selectedCount() <= 1)
             items.append(entry(SetAlias, tr("设置别名"), u"F2"_s, u"\uE70F"_s)); // Edit: Phosphor's pencil
         items.append(separator);
@@ -1037,7 +1042,7 @@ QVariantList Launcher::menuItems(int row) const
     const bool admin = adminRemembered(*r); // as an app's above
     items.append(entry(Open, r->isDir ? tr("打开文件夹") : admin ? tr("以管理员身份运行") : tr("打开"), u"Enter"_s,
         r->isDir ? u"\uE838"_s : admin ? u"\uE7EF"_s : u"\uE8E5"_s));
-    items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
+    items.append(location(tr("打开所在位置")));
     if (navigation::canBrowseFolder(*r))
         items.append(entry(BrowseFolder, tr("进入此文件夹搜索"), QString(), u"\uE721"_s));
     if (!r->missing && !r->offline)

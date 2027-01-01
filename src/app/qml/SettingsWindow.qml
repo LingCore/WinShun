@@ -100,6 +100,7 @@ Window {
             pastePlainHotkey: window.editor.pastePlainHotkey,
             previewKey: window.editor.previewHotkey,
             openKey: window.editor.openHotkey,
+            revealKey: window.editor.revealHotkey,
             historyModifier: !window.editor.recordHistory || window.editor.queryHistoryKeys === "off" ? "" : window.editor.queryHistoryKeys === "alt" ? "Alt" : "Ctrl",
             numberModifier: window.editor.numberKeys === "alt" ? "Alt" : window.editor.numberKeys === "ctrl" ? "Ctrl" : "",
             holdKey: window.editor.clipboardHotkey,
@@ -5965,15 +5966,17 @@ Window {
                         favoriteFolderTabRow: favoriteFolderTabRow,
                         previewHotkeyRow: previewHotkeyRow,
                         openHotkeyRow: openHotkeyRow,
+                        revealHotkeyRow: revealHotkeyRow,
                         resultNumberKeysRow: resultNumberKeysRow,
                         letterJumpRow: letterJumpRow,
                         queryHistoryKeysRow: queryHistoryKeysRow
                     })
-                    recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRow.recording
+                    recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRow.recording || revealHotkeyRow.recording
                                      || terminalHotkeyRow.recording || programsRow.activeRecorder !== null
                     onResetForReopen: {
                         previewHotkeyRecorder.stop()
                         openHotkeyRow.stop()
+                        revealHotkeyRow.stop()
                         terminalHotkeyRow.stop()
                         programsRow.activeRecorder?.stop()
                         fileTypesSection.resetForReopen()
@@ -6777,7 +6780,20 @@ Window {
                     recorderName: "openHotkeyRecorder"
                     hotkey: window.editor.openHotkey
                     error: window.editor.openHotkeyError
+                    onErrorChanged: if (error && visible) Qt.callLater(window.revealRow, openHotkeyRow)
                     onRecorded: key => window.editor.openHotkey = key
+                }
+
+                ResultHotkeyRow {
+                    id: revealHotkeyRow
+                    title: qsTr("打开所在位置的备用键")
+                    keywords: qsTr("打开所在文件夹;打开目录;定位;快捷键;左手;Ctrl+Enter;Ctrl+G").split(";")
+                    tip: qsTr("仅在搜索框和搜索面板中生效。可设为 Ctrl+G，不影响文件对话框跳转。Ctrl+Enter 仍可用。Backspace 清除，Esc 取消。")
+                    recorderName: "revealHotkeyRecorder"
+                    hotkey: window.editor.revealHotkey
+                    error: window.editor.revealHotkeyError
+                    onErrorChanged: if (error && visible) Qt.callLater(window.revealRow, revealHotkeyRow)
+                    onRecorded: key => window.editor.revealHotkey = key
                 }
 
                 SettingRow {

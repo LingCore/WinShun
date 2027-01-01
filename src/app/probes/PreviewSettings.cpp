@@ -1347,14 +1347,17 @@ int runSettings(const QStringList& args)
     QMetaObject::invokeMethod(window, "loadAllPages");
     settle(window);
 
-    if (args.contains(u"--dialog-jump-recorder"_s)) {
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("integrationPage")), Q_ARG(QVariant, 3));
+    // --reveal-recorder checks the local shortcut and conflict message at minimum size.
+    const bool revealKey = args.contains(u"--reveal-recorder"_s);
+    if (revealKey || args.contains(u"--dialog-jump-recorder"_s)) {
+        if (revealKey)
+            window->resize(window->minimumWidth(), window->minimumHeight());
+        const auto page = window->property(revealKey ? "resultsPage" : "integrationPage");
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, page), Q_ARG(QVariant, revealKey ? 2 : 3));
         settle(window);
-        auto* recorder = visualNamed(window->contentItem(), u"dialogJumpRecorder"_s);
-        if (!recorder || !recorder->isVisible() || !saveGrab(window, out.filePath(u"jump.png"_s)))
+        auto* recorder = visualNamed(window->contentItem(), revealKey ? u"revealHotkeyRecorder"_s : u"dialogJumpRecorder"_s);
+        if (!recorder || !recorder->isVisible())
             return finish(window, false);
-        // A chord held by another program. Do not probe the user's real shortcuts.
-        editor->setHotkeyProbe([](unsigned, unsigned vk) { return vk != 'W'; });
         const auto press = [&](int key, Qt::KeyboardModifiers mods) {
             recorder->forceActiveFocus();
             QKeyEvent down(QEvent::KeyPress, key, mods);
@@ -1364,6 +1367,35 @@ int runSettings(const QStringList& args)
             settle(window);
             return !editor->recordingHotkey();
         };
+        if (revealKey) {
+            auto* flick = qobject_cast<QQuickItem*>(named(window, "flick"));
+            auto* content = flick ? qvariant_cast<QQuickItem*>(flick->property("contentItem")) : nullptr;
+            if (!content)
+                return finish(window, false);
+            const auto y = recorder->mapToItem(content, QPointF()).y();
+            flick->setProperty("contentY", std::max(0.0, y - flick->height() / 2));
+            settle(window);
+            const auto inView = [&](QQuickItem* item) {
+                if (!item || !item->isVisible())
+                    return false;
+                const auto bounds = item->mapRectToItem(flick, item->boundingRect());
+                return bounds.top() >= -1 && bounds.bottom() <= flick->height() + 1;
+            };
+            const bool ok = recorder->property("hotkey").toString().isEmpty()
+                && press(Qt::Key_G, Qt::ControlModifier) && editor->revealHotkey() == u"Ctrl+G"
+                && editor->dialogJumpHotkey() == u"Ctrl+G" && saveGrab(window, out.filePath(u"reveal.png"_s))
+                && press(Qt::Key_Escape, Qt::NoModifier) && editor->revealHotkey() == u"Ctrl+G"
+                && press(Qt::Key_P, Qt::AltModifier) && !editor->revealHotkeyError().isEmpty()
+                && recorder->property("hotkey").toString() == u"Ctrl+G" && saveGrab(window, out.filePath(u"conflict.png"_s))
+                && inView(recorder) && inView(visualNamed(window->contentItem(), u"revealHotkeyRecorderError"_s))
+                && press(Qt::Key_Backspace, Qt::NoModifier) && editor->revealHotkey().isEmpty()
+                && editor->revealHotkeyError().isEmpty();
+            return finish(window, ok);
+        }
+        if (!saveGrab(window, out.filePath(u"jump.png"_s)))
+            return finish(window, false);
+        // A chord held by another program. Do not probe the user's real shortcuts.
+        editor->setHotkeyProbe([](unsigned, unsigned vk) { return vk != 'W'; });
         const auto shows = [&](QStringView keys) {
             return editor->dialogJumpHotkey() == keys && recorder->property("hotkey").toString() == keys;
         };

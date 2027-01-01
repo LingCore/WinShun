@@ -2105,6 +2105,10 @@
         <source>自动备份设置与收藏，一键导出迁移，或配合云备份插件同步到 WebDAV / GitHub</source>
         <translation>Automatically back up settings and favorites, export to move PCs, or sync via the Cloud Backup plugin</translation>
     </message>
+    <message>
+        <source>打开所在位置的备用键</source>
+        <translation>Second key for file location</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -14510,6 +14514,18 @@ Double-click grip: expand/collapse search panel</translation>
         <source>插件库里的相关功能</source>
         <translation>Related plugins in the library</translation>
     </message>
+    <message>
+        <source>打开所在位置的备用键</source>
+        <translation>Second key for file location</translation>
+    </message>
+    <message>
+        <source>打开所在文件夹;打开目录;定位;快捷键;左手;Ctrl+Enter;Ctrl+G</source>
+        <translation>open containing folder;show in folder;open file location;shortcut;left hand;Ctrl+Enter;Ctrl+G</translation>
+    </message>
+    <message>
+        <source>仅在搜索框和搜索面板中生效。可设为 Ctrl+G，不影响文件对话框跳转。Ctrl+Enter 仍可用。Backspace 清除，Esc 取消。</source>
+        <translation>Only in the search box and panel. Try Ctrl+G. It still jumps to the current folder in file dialogs. Ctrl+Enter still works. Backspace clears the extra key. Esc cancels.</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -14964,6 +14980,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>移动窗口；要每次都开在那里，选“上次的位置”</source>
         <translation>Move the window; to open there every time, choose “Where it was last”</translation>
+    </message>
+    <message>
+        <source>打开所在位置</source>
+        <translation>Open file location</translation>
     </message>
 </context>
 <context>

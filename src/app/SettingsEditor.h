@@ -349,6 +349,8 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString previewHotkeyError READ previewHotkeyError NOTIFY changed FINAL)
     Q_PROPERTY(QString openHotkey READ openHotkey WRITE setOpenHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString openHotkeyError READ openHotkeyError NOTIFY changed FINAL)
+    Q_PROPERTY(QString revealHotkey READ revealHotkey WRITE setRevealHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString revealHotkeyError READ revealHotkeyError NOTIFY changed FINAL)
     Q_PROPERTY(QString terminalHotkey READ terminalHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList resultPrograms READ resultPrograms NOTIFY changed FINAL)
     Q_PROPERTY(QString fileActionError READ fileActionError NOTIFY changed FINAL)
@@ -1289,6 +1291,9 @@ public:
     QString openHotkey() const { return m_settings.openHotkey; }
     void setOpenHotkey(const QString& shortcut);
     QString openHotkeyError() const { return m_openHotkeyError; }
+    QString revealHotkey() const { return m_settings.revealHotkey; }
+    void setRevealHotkey(const QString& shortcut);
+    QString revealHotkeyError() const { return m_revealHotkeyError; }
     QString terminalHotkey() const { return m_settings.terminalHotkey; }
     QVariantList resultPrograms() const;
     QString fileActionError() const { return m_fileActionError; }
@@ -1706,6 +1711,7 @@ private:
     QTimer* m_incubationHurry = nullptr; // hurryIncubation's, made on its first use
     QPointer<QObject> m_incubationWindow;
     void commit();
+    void setResultHotkey(QString& binding, QString& error, const QString& shortcut);
     void refreshKnownPlaces(); // m_knownShares, m_knownWsl, m_knownFolders read again; told when they changed
     void refreshOnReturn(); // windowActivated()'s (sync)
     void refreshOnReturnAsync(bool full, bool knownPlaces = false); // off the GUI thread, coalescing overlapping activations
@@ -1736,6 +1742,7 @@ private:
     QString m_previewHotkeyError;
     QString m_dialogJumpHotkeyError;
     QString m_openHotkeyError;
+    QString m_revealHotkeyError;
     QString m_fileActionError;
     QString m_numberKeysNote;
     QString m_clipboardNumberKeysNote;

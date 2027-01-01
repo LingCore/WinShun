@@ -63,6 +63,8 @@ QtObject {
           when: c => (c.openKey ?? "").length > 0, setting: { page: "results", tab: 2, part: "openHotkeyRow" } },
         { where: "launcher", group: qsTr("打开与操作"), brief: true, keys: c => c.numberModifier.length > 0 ? c.numberModifier + "+1…9" : "", text: qsTr("打开第几行（图标上标着快捷键）"),
           when: c => c.numberModifier.length > 0, setting: { page: "results", tab: 2, part: "resultNumberKeysRow" } },
+        { where: "launcher", group: qsTr("打开与操作"), brief: true, keys: c => c.revealKey || "Ctrl+Enter",
+          text: qsTr("打开所在位置"), setting: { page: "results", tab: 2, part: "revealHotkeyRow" } },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+Shift+Enter", text: qsTr("以管理员身份运行") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+C", text: qsTr("复制文件") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+Shift+C", text: qsTr("复制路径") },

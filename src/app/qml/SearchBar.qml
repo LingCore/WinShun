@@ -52,6 +52,7 @@ Item {
     readonly property bool favoritesMenuOpen: menuOpen && headerMenu.item.key === "favorites"
     readonly property bool favoritesAvailable: !panelMode && !folderMode && !inBox && launcher.hasFavorites
     readonly property string favoritesShortcut: launcher.previewHotkey === "Alt+B" || launcher.openHotkey === "Alt+B"
+                                                || launcher.revealHotkey === "Alt+B"
                                                 ? "" : "Alt+B"
     enum EditAction { Cut, Copy, Paste, SelectAll, PickFolder, ClearFolder }
     readonly property string positionAction: panelMode && launcher.logoRightClick === "top" ? "center" : launcher.logoRightClick

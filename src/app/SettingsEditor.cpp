@@ -333,6 +333,7 @@ void SettingsEditor::setSettings(const Settings& settings)
     m_previewHotkeyError.clear();
     m_dialogJumpHotkeyError.clear();
     m_openHotkeyError.clear();
+    m_revealHotkeyError.clear();
     m_fileActionError.clear();
     emit changed();
     emit doubleTapActionsChanged();
@@ -962,7 +963,7 @@ void SettingsEditor::setPreviewHotkey(const QString& shortcut)
     QString error;
     if (!shortcut.trimmed().isEmpty() && value.isEmpty())
         error = tr("这个快捷键用于输入或其他操作，请换一个");
-    if (previewkeys::usedGlobally(value, m_settings.globalHotkeys()))
+    if (previewkeys::usedGlobally(value, m_settings.activeGlobalHotkeys()))
         error = tr("这个快捷键已用于全局操作，请换一个");
     if (error.isEmpty() && !value.isEmpty() && value == m_settings.openHotkey)
         error = tr("这个快捷键已用来打开结果，请换一个");
@@ -982,25 +983,36 @@ void SettingsEditor::setPreviewHotkey(const QString& shortcut)
 
 void SettingsEditor::setOpenHotkey(const QString& shortcut)
 {
+    setResultHotkey(m_settings.openHotkey, m_openHotkeyError, shortcut);
+}
+
+void SettingsEditor::setRevealHotkey(const QString& shortcut)
+{
+    setResultHotkey(m_settings.revealHotkey, m_revealHotkeyError, shortcut);
+}
+
+void SettingsEditor::setResultHotkey(QString& binding, QString& error, const QString& shortcut)
+{
     const QString typed = shortcut.trimmed();
-    const QString value = previewkeys::normalizedOpen(typed);
-    QString error;
+    const QString value = &binding == &m_settings.revealHotkey ? previewkeys::normalizedReveal(typed) : previewkeys::normalizedOpen(typed);
+    error.clear();
     if (!typed.isEmpty() && value.isEmpty()) {
         error = previewkeys::normalized(typed) == u"Space" ? tr("空格要用来分开几个词，请换一个")
                                                            : tr("这个快捷键用于输入或其他操作，请换一个");
-    } else if (previewkeys::usedGlobally(value, m_settings.globalHotkeys())) {
+    } else if (previewkeys::usedGlobally(value, m_settings.activeGlobalHotkeys())) {
         error = tr("这个快捷键已用于全局操作，请换一个");
     } else if (!value.isEmpty() && value == m_settings.previewHotkey) {
         error = tr("这个快捷键已用于预览，请换一个");
-    }
-    if (m_settings.fileHotkeyTaken(value))
+    } else if (!value.isEmpty() && &binding != &m_settings.openHotkey && value == m_settings.openHotkey) {
+        error = tr("这个快捷键已用来打开结果，请换一个");
+    } else if (m_settings.fileHotkeyTaken(value, &binding)) {
         error = tr("这个快捷键已用于其他文件操作，请换一个");
-    m_openHotkeyError = error;
-    if (!error.isEmpty() || value == m_settings.openHotkey) {
+    }
+    if (!error.isEmpty() || value == binding) {
         emit changed();
         return;
     }
-    m_settings.openHotkey = value;
+    binding = value;
     commit();
 }
 
@@ -1049,22 +1061,8 @@ void SettingsEditor::setFileActionKey(int index, const QString& shortcut)
 {
     if (index < -1 || index >= m_settings.resultPrograms.size())
         return;
-    const QString value = previewkeys::normalizedOpen(shortcut);
-    m_fileActionError.clear();
-    if (!shortcut.isEmpty() && value.isEmpty())
-        m_fileActionError = tr("这个快捷键用于输入或其他操作，请换一个");
-    else if (previewkeys::usedGlobally(value, m_settings.globalHotkeys()))
-        m_fileActionError = tr("这个快捷键已用于全局操作，请换一个");
-    else if (!value.isEmpty() && (value == m_settings.openHotkey || value == m_settings.previewHotkey
-                 || m_settings.fileHotkeyTaken(value, index)))
-        m_fileActionError = tr("这个快捷键已用于其他文件操作，请换一个");
-    QString& key = index < 0 ? m_settings.terminalHotkey : m_settings.resultPrograms[index].hotkey;
-    if (!m_fileActionError.isEmpty() || value == key) {
-        emit changed();
-        return;
-    }
-    key = value;
-    commit();
+    auto& binding = index < 0 ? m_settings.terminalHotkey : m_settings.resultPrograms[index].hotkey;
+    setResultHotkey(binding, m_fileActionError, shortcut);
 }
 
 void SettingsEditor::setPreviewFollowsPointer(bool on)

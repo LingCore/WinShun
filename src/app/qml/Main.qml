@@ -1138,9 +1138,15 @@ Window {
             event.accepted = true
             return
         }
-        if (!searchBar.composition.length && homeIndex < 0 && hintIndex < 0 && view.count > 0) {
+        if (!searchBar.composition.length && homeIndex < 0 && hintIndex < 0) {
             const action = window.launcher.fileActionKey(event.key, event.modifiers)
-            if (action >= 0) {
+            if (action === Launcher.RevealLocation) {
+                if (!event.isAutoRepeat && !window.launcher.holdUntilShown(action, 0))
+                    act(action)
+                event.accepted = true
+                return
+            }
+            if (action >= 0 && view.count > 0) {
                 if (!event.isAutoRepeat) {
                     takePointerRow(false)
                     if (view.currentIndex >= 0)
@@ -2369,6 +2375,7 @@ Window {
                         dpr: window.dpr
                         order: window.launcher.rowActions
                         previewKey: window.launcher.previewHotkey
+                        revealKey: window.launcher.revealHotkey
                     }
                 }
             }

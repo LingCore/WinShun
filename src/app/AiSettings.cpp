@@ -890,9 +890,11 @@ std::vector<Entry> buildCatalog()
         e.check = [](const State& s, const QString& value, const Env&) {
             if (value.isEmpty())
                 return QString();
+            if (s.settings.fileHotkeyTaken(previewkeys::normalized(value)))
+                return u"This shortcut is already used for a file action."_s;
             if (!previewkeys::allowed(value))
                 return u"Use Space, a function key or an unused Ctrl/Alt chord; navigation and editing shortcuts are reserved."_s;
-            if (previewkeys::usedGlobally(value, s.settings.globalHotkeys()))
+            if (previewkeys::usedGlobally(value, s.settings.activeGlobalHotkeys()))
                 return u"This shortcut is already used by a global action."_s;
             return QString();
         };
@@ -902,23 +904,30 @@ std::vector<Entry> buildCatalog()
         };
         add(std::move(e));
     }
-    {
-        Entry e = base({"Results/OpenHotkey", QT_TRANSLATE_NOOP("AiSettings", "打开结果的备用键"), "results", 2,
-            "A second local shortcut that opens the selected result as Enter does. A function key or an unused Ctrl/Alt chord; never Space; empty (the default) for none."}, Type::Text);
-        e.field = &Settings::openHotkey;
-        e.check = [](const State& s, const QString& value, const Env&) {
+    for (const bool reveal : {false, true}) {
+        Entry e = base({reveal ? "Results/RevealHotkey" : "Results/OpenHotkey",
+            reveal ? QT_TRANSLATE_NOOP("AiSettings", "打开所在位置的备用键") : QT_TRANSLATE_NOOP("AiSettings", "打开结果的备用键"), "results", 2,
+            reveal ? "An extra shortcut to show a result in its folder in the launcher only. Ctrl+Enter still works. Empty disables the extra key."
+                   : "A second local shortcut that opens the selected result as Enter does. A function key or an unused Ctrl/Alt chord; never Space; empty (the default) for none."}, Type::Text);
+        const auto field = reveal ? &Settings::revealHotkey : &Settings::openHotkey;
+        const auto normalize = reveal ? previewkeys::normalizedReveal : previewkeys::normalizedOpen;
+        e.field = field;
+        e.check = [field, normalize](const State& s, const QString& value, const Env&) {
             if (value.isEmpty())
                 return QString();
-            const QString normal = previewkeys::normalizedOpen(value);
+            const QString normal = normalize(value);
             if (normal.isEmpty())
                 return u"Use a function key or an unused Ctrl/Alt chord; Space, navigation and editing shortcuts are reserved."_s;
-            if (previewkeys::usedGlobally(value, s.settings.globalHotkeys()))
+            if (previewkeys::usedGlobally(value, s.settings.activeGlobalHotkeys()))
                 return u"This shortcut is already used by a global action."_s;
             if (normal == s.settings.previewHotkey)
                 return u"This shortcut is the preview's."_s;
+            if ((field != &Settings::openHotkey && normal == s.settings.openHotkey)
+                || s.settings.fileHotkeyTaken(normal, &(s.settings.*field)))
+                return u"This shortcut is already used for a file action."_s;
             return QString();
         };
-        e.after = [](State& s) { s.settings.openHotkey = previewkeys::normalizedOpen(s.settings.openHotkey); };
+        e.after = [field, normalize](State& s) { s.settings.*field = normalize(s.settings.*field); };
         add(std::move(e));
     }
     add(choice({"Results/Terminal", QT_TRANSLATE_NOOP("AiSettings", "在终端中打开"), "results", 2,

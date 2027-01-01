@@ -1261,10 +1261,12 @@ bool Launcher::isOpenKey(int key, int modifiers) const
     return previewkeys::matches(m_openSequence, key, modifiers);
 }
 
-void Launcher::setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs)
+void Launcher::setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs, const QString& revealKey)
 {
-    if (m_terminalHotkey == terminalKey && m_resultPrograms == programs)
+    if (m_terminalHotkey == terminalKey && m_resultPrograms == programs && m_revealHotkey == revealKey)
         return;
+    m_revealHotkey = revealKey;
+    refreshKeyHints();
     m_terminalHotkey = terminalKey;
     m_resultPrograms = programs;
     m_fileActionKeys.clear();
@@ -1273,9 +1275,11 @@ void Launcher::setFileActions(const QString& terminalKey, const QList<rowactions
         if (!sequence.isEmpty())
             m_fileActionKeys.insert(sequence[0].toCombined(), action);
     };
+    bind(revealKey, RevealLocation);
     bind(terminalKey, OpenTerminal);
     for (int i = 0; i < programs.size(); ++i)
         bind(programs[i].hotkey, kProgramAction + i);
+    emit resultOptionsChanged();
 }
 
 int Launcher::fileActionKey(int key, int modifiers) const

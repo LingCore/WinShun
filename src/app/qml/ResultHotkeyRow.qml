@@ -22,6 +22,7 @@ SettingRow {
 
     bodyShown: row.error.length > 0
     body: Text {
+        objectName: row.recorderName + "Error"
         width: parent.width
         text: row.error
         color: Theme.danger

@@ -607,6 +607,15 @@ const QDateTime& ResultModel::cachedNow() const
     return m_cachedNow;
 }
 
+bool ResultModel::canReveal(const SearchResult& r)
+{
+    if (r.clipId > 0)
+        return false; // Ctrl+Enter pins a screenshot.
+    if (r.isPlugin())
+        return r.plugin && r.plugin->actions.size() < 2 && !plugin::fileOf(r).isEmpty();
+    return !r.isApp() || (!r.isWindow() && !r.isPlace() && !r.target.isEmpty());
+}
+
 QVariant ResultModel::data(const QModelIndex& index, int role) const
 {
     const int row = index.row();
@@ -720,10 +729,7 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case AdminRunRole:
         return r->runAsAdmin && !r->isCommand() && !r->missing && !r->offline; // a command's row keeps its keyword in view
     case RevealableRole:
-        // A plugin's file: Ctrl+Enter is the plugin's own second action when it has one.
-        if (r->isPlugin())
-            return r->plugin && r->plugin->actions.size() < 2 && !plugin::fileOf(*r).isEmpty();
-        return !r->isApp() || (!r->isWindow() && !r->isPlace() && !r->target.isEmpty());
+        return canReveal(*r);
     case CopyableRole:
         return !r->isApp() || r->hasCopyableTarget() || !plugin::fileOf(*r).isEmpty();
     case SettingsActionRole:

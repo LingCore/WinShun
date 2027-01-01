@@ -203,8 +203,13 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
         "real image search did not produce the gallery rows");
     if (auto* field = visualNamed(window->contentItem(), u"panelSearchField"_s))
         field->setProperty("text", u"测试照片"_s);
-    checkPreviewPlacement(launcher, window, filePreview, &output);
+    // --search-navigation --menu-keys-only exercises the search shortcuts without the gallery and monitor placement checks.
+    const bool menuKeysOnly = QCoreApplication::arguments().contains(u"--menu-keys-only"_s);
+    if (!menuKeysOnly)
+        checkPreviewPlacement(launcher, window, filePreview, &output);
     checkSearchMenuKeys(launcher, places, window, filePreview, output);
+    if (menuKeysOnly)
+        return;
     checkFolderSteps(launcher, index, window, output);
     checkDialogSearchKeys(index, engine, output);
     // The panel's list shows the pictures' thumbnails too, as the search box's rows.

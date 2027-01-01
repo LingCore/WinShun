@@ -1011,13 +1011,9 @@ bool Settings::dialogJumpHotkeyTaken(const QString& shortcut) const
         if ((dialogBar && modifier == numberKeys) || (clipboard && modifier == clipboardQuickPaste))
             return true;
     }
-    auto used = globalHotkeys();
-    if (dropPie)
-        used.append(dropPieHotkey);
+    auto used = activeGlobalHotkeys();
     if (dialogBar)
         used.append(previewHotkey);
-    for (const auto& command : commandHotkeys())
-        used.append(command.keys);
     return previewkeys::usedGlobally(shortcut, used);
 }
 
@@ -1137,17 +1133,23 @@ bool Settings::exists()
     return QFileInfo::exists(filePath());
 }
 
-bool Settings::fileHotkeyTaken(const QString& key, int except) const
+QStringList Settings::activeGlobalHotkeys() const
+{
+    auto used = globalHotkeys();
+    if (dropPie)
+        used.append(dropPieHotkey);
+    for (const auto& command : commandHotkeys())
+        used.append(command.keys);
+    return used;
+}
+
+bool Settings::fileHotkeyTaken(const QString& key, const QString* except) const
 {
     if (key.isEmpty())
         return false;
-    if (except != -1 && terminalHotkey == key)
-        return true;
-    for (int i = 0; i < resultPrograms.size(); ++i) {
-        if (i != except && resultPrograms[i].hotkey == key)
-            return true;
-    }
-    return false;
+    const auto taken = [&](const QString& binding) { return &binding != except && binding == key; };
+    return taken(revealHotkey) || taken(terminalHotkey)
+        || std::ranges::any_of(resultPrograms, taken, &rowactions::Program::hotkey);
 }
 
 void Settings::load()
@@ -1465,20 +1467,23 @@ void Settings::load()
     if (openHotkey == previewHotkey)
         openHotkey.clear();
     resultPrograms.clear();
+    revealHotkey.clear();
     terminalHotkey.clear();
-    const auto fileKey = [&](const QString& setting) {
-        const QString key = previewkeys::normalizedOpen(s.value(setting).toString());
+    const auto fileKey = [&](const QString& setting, auto normalize) {
+        const QString key = normalize(s.value(setting).toString());
         return key == openHotkey || key == previewHotkey || fileHotkeyTaken(key) ? QString() : key;
     };
-    terminalHotkey = fileKey(u"Results/TerminalHotkey"_s);
+    terminalHotkey = fileKey(u"Results/TerminalHotkey"_s, previewkeys::normalizedOpen);
     const int programCount = s.beginReadArray(u"ResultPrograms"_s);
     for (int i = 0; i < programCount; ++i) {
         s.setArrayIndex(i);
         const QString path = s.value(u"Path"_s).toString();
         if (QDir::isAbsolutePath(path) && path.endsWith(u".exe", Qt::CaseInsensitive))
-            resultPrograms.append({path, fileKey(u"Hotkey"_s)});
+            resultPrograms.append({path, fileKey(u"Hotkey"_s, previewkeys::normalizedOpen)});
     }
     s.endArray();
+    // An existing key wins over the optional location key, including a program's.
+    revealHotkey = fileKey(u"Results/RevealHotkey"_s, previewkeys::normalizedReveal);
     terminal = readOrDefault(s, u"Results/Terminal"_s, d.terminal).trimmed().toLower();
     if (!kTerminals.contains(terminal))
         terminal = d.terminal;
@@ -2050,6 +2055,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/PreviewWith"_s, previewWith);
     s.setValue(u"Results/PreviewHotkey"_s, previewHotkey);
     s.setValue(u"Results/OpenHotkey"_s, openHotkey);
+    s.setValue(u"Results/RevealHotkey"_s, revealHotkey);
     s.setValue(u"Results/TerminalHotkey"_s, terminalHotkey);
     s.remove(u"ResultPrograms"_s);
     s.beginWriteArray(u"ResultPrograms"_s);

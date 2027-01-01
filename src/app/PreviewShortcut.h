@@ -60,6 +60,13 @@ inline QString normalizedOpen(const QString& shortcut)
     return normal == u"Space" ? QString() : normal;
 }
 
+// Keep the location key out of the row menu, rename and full-screen shortcuts.
+inline QString normalizedReveal(const QString& shortcut)
+{
+    const QString key = normalizedOpen(shortcut);
+    return key == u"Ctrl+O" || key == u"F2" || key == u"F11" || key == u"Ctrl+Shift+F10" ? QString() : key;
+}
+
 inline bool matches(const QKeySequence& sequence, int key, int modifiers) noexcept
 {
     const auto mods = Qt::KeyboardModifiers(modifiers) & ~Qt::KeypadModifier;

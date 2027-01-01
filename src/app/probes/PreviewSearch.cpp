@@ -544,6 +544,25 @@ void checkSearchMenuKeys(Launcher& launcher, SystemCatalog& places, QQuickWindow
         timeout.start();
         while (launcher.searching() && timeout.elapsed() < 2000) pump(10);
         check(!launcher.searching() && launcher.results()->count() == 18, mode + u"the real search recovers after editing"_s);
+        // #937: the real file selected in the box and panel, without opening Explorer.
+        view->setProperty("currentIndex", 2);
+        const QString chosen = launcher.results()->pathAt(2);
+        QStringList revealed;
+        launcher.setRevealer([&](const QString& path) { revealed.append(path); return true; });
+        launcher.setFileActions({}, {}, u"Ctrl+G"_s);
+        key(Qt::Key_G, Qt::ControlModifier | Qt::ShiftModifier);
+        key(Qt::Key_G, Qt::ControlModifier);
+        key(Qt::Key_G, Qt::ControlModifier, {}, true);
+        check(!chosen.isEmpty() && revealed == QStringList{chosen}, mode + u"the location key reveals the chosen file once"_s);
+        key(Qt::Key_O, Qt::ControlModifier);
+        key(Qt::Key_G, Qt::ControlModifier);
+        check(!menuOpen() && revealed == QStringList{chosen, chosen}, mode + u"the menu accepts the location shortcut"_s);
+        revealed.clear();
+        key(Qt::Key_Return, Qt::ControlModifier);
+        launcher.setFileActions({}, {}, {});
+        key(Qt::Key_G, Qt::ControlModifier);
+        check(revealed == QStringList{chosen}, mode + u"Ctrl+Enter still works and clearing the extra key takes effect"_s);
+        launcher.setRevealer({});
         view->setProperty("currentIndex", -1);
         field->setProperty("cursorPosition", query.size());
         key(Qt::Key_Right);
@@ -593,6 +612,10 @@ void checkSearchMenuKeys(Launcher& launcher, SystemCatalog& places, QQuickWindow
     auto* settingsField = visualNamed(window->contentItem(), u"panelSearchField"_s);
     if (settingsField) settingsField->forceActiveFocus();
     window->property("view").value<QObject*>()->setProperty("currentIndex", 0);
+    launcher.setFileActions({}, {}, u"Ctrl+G"_s);
+    key(Qt::Key_G, Qt::ControlModifier);
+    check(settingsOpened == 0, u"the location key does not invoke a non-file row's secondary action"_s);
+    launcher.setFileActions({}, {}, {});
     key(Qt::Key_Return);
     check(settingsOpened == 1, u"Enter on the settings result dispatches the internal settings action"_s);
     key(Qt::Key_Comma, Qt::ControlModifier);

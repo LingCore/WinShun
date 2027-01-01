@@ -134,6 +134,7 @@ public:
     const SearchResult* at(int row) const;
     const SearchResults& items() const noexcept { return m_items; }
     Q_INVOKABLE int indexOf(const QString& path) const; // -1 if no row has that path
+    static bool canReveal(const SearchResult& result);
     Q_INVOKABLE QString pathAt(int row) const; // empty if out of range
     // The row the highlight starts on when rows are new: the first, but not
     // a status row (keep awake, listed above the recent items), which Enter

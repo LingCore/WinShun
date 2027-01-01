@@ -234,6 +234,7 @@ class Launcher : public QObject {
     Q_PROPERTY(QString previewHotkey READ previewHotkey NOTIFY resultOptionsChanged FINAL)
     // A second key for Enter on a result (Settings::openHotkey); "" for none.
     Q_PROPERTY(QString openHotkey READ openHotkey NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(QString revealHotkey READ revealHotkey NOTIFY resultOptionsChanged FINAL)
     // Bits 1 << n of the digits n left to one of Win顺's own shortcuts
     // (App::ownNumberDigits): their rows show the chord struck through.
     Q_PROPERTY(int numberKeysLeft READ numberKeysLeft NOTIFY resultOptionsChanged FINAL)
@@ -456,6 +457,7 @@ public:
         HideFrequentApp, // 不在常用应用里显示: an app in 应用 › 常用 (adds to m_homeHidden, same as the home row)
         CloseWindow, // 关闭窗口: an open window in 应用 › 运行 (WM_CLOSE)
         Properties, // 属性: Windows' Properties sheet for files, folders, or an app's target (Alt+Enter)
+        RevealLocation, // The extra key is for file locations only, never a plugin's second action (#937).
         PluginAction = 100,
         PluginFileAction = 200
     };
@@ -801,7 +803,9 @@ public:
         m_terminalCommand = command;
     }
     Q_INVOKABLE bool isOpenKey(int key, int modifiers) const;
-    void setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs);
+    QString revealHotkey() const { return m_revealHotkey; }
+    QString revealShortcut() const { return m_revealHotkey.isEmpty() ? QStringLiteral("Ctrl+Enter") : m_revealHotkey; }
+    void setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs, const QString& revealKey = {});
     Q_INVOKABLE int fileActionKey(int key, int modifiers) const;
     void setNumberHints(const QString& hints);
     bool letterJump() const { return m_letterJump; }
@@ -2101,6 +2105,7 @@ private:
     QKeySequence m_previewSequence {QStringLiteral("Alt+P")};
     QString m_openHotkey;
     QKeySequence m_openSequence;
+    QString m_revealHotkey;
     QString m_terminalHotkey;
     QList<rowactions::Program> m_resultPrograms;
     QHash<int, int> m_fileActionKeys;

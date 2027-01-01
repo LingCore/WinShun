@@ -495,6 +495,11 @@ bool Launcher::canCutRow(int row) const
 
 void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source, QString program)
 {
+    if (action == RevealLocation) {
+        if (!ResultModel::canReveal(result))
+            return;
+        action = Reveal;
+    }
     const SearchResult r = result; // the model may change underneath us
     const bool fromSearch = source == OpenSource::Search;
     m_adminNote.reset(); // set below for the row being run, taken by remember()
@@ -1270,6 +1275,8 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         dropServerWait(); // a server still being waited for no longer matters
     if (action == Alternate)
         action = Open;
+    if (action == RevealLocation)
+        action = Reveal; // the selection's Reveal already skips rows without a location
     // Not for copying, as for one row: the files go to the clipboard as they
     // are, and Explorer finds out on pasting.
     if (!found && (action == Open || action == RunAsAdmin || action == Reveal || action == Recycle || action == Properties)) {

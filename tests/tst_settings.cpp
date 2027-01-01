@@ -1603,8 +1603,37 @@ private slots:
         QCOMPARE(settings.previewHotkey, u"Alt+P"_s);
     }
 
-    // GitHub #293: a second key for Enter; none by default, never Space,
-    // nor the preview's.
+    void revealHotkey()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings s;
+        s.load();
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        const auto setting = u"Results/RevealHotkey"_s;
+        ini.setValue(setting, u" ctrl + g "_s);
+        ini.sync();
+        s.load();
+        QVERIFY(s.fileHotkeyTaken(u"Ctrl+G"_s)); // #937: dialog jump is in another window
+        s.save();
+        s.load();
+        ini.sync();
+        QCOMPARE(ini.value(setting).toString(), u"Ctrl+G"_s);
+        for (const auto& key : {u"Ctrl+C"_s, u"Space"_s, u"Alt+P"_s, u"Alt+Q"_s, u"Alt+T"_s, QString()}) {
+            ini.setValue(u"Results/OpenHotkey"_s, u"Alt+Q"_s);
+            ini.setValue(u"Results/TerminalHotkey"_s, u"Alt+T"_s);
+            ini.setValue(setting, key);
+            ini.sync();
+            s.load();
+            s.save();
+            s.load();
+            ini.sync();
+            QVERIFY2(ini.value(setting).toString().isEmpty(), qPrintable(key));
+            QVERIFY(!s.fileHotkeyTaken(u"Ctrl+G"_s));
+        }
+    }
+
     void fileActionHotkeys()
     {
         QTemporaryDir profile;
@@ -1633,6 +1662,8 @@ private slots:
         QVERIFY(s.resultPrograms.isEmpty());
     }
 
+    // GitHub #293: a second key for Enter; none by default, never Space,
+    // nor the preview's.
     void openHotkey()
     {
         QTemporaryDir profile;

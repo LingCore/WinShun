@@ -72,7 +72,8 @@ QJsonValue sampleFor(const aisettings::Entry& e, State& s, int variant)
     case Type::Number:
         return variant == 0 ? 2.5 : 0.5; // 512 KB
     case Type::Text:
-        return e.key == u"Results/PreviewHotkey" ? u"Space"_s : e.key == u"Results/OpenHotkey" ? u"Alt+Q"_s : u"zzkw"_s;
+        return e.key == u"Results/PreviewHotkey" ? u"Space"_s : e.key == u"Results/OpenHotkey" ? u"Alt+Q"_s
+            : e.key == u"Results/RevealHotkey" ? u"Ctrl+G"_s : u"zzkw"_s;
     case Type::Hotkey:
         return u"Ctrl+Alt+F9"_s;
     case Type::List: {
@@ -863,6 +864,22 @@ private slots:
         }
         for (const QString& key : {u"Space"_s, u"Q"_s, u"Ctrl+C"_s, u"Alt+P"_s}) // Alt+P: the preview's
             QVERIFY2(!makePlan(state, one(u"Results/OpenHotkey"_s, key), env).problems.isEmpty(), qPrintable(key));
+    }
+
+    void revealHotkey()
+    {
+        State state = defaultState();
+        const auto env = appEnv();
+        const auto key = u"Results/RevealHotkey"_s;
+        const auto plan = makePlan(state, one(key, u"ctrl+g"_s), env);
+        QVERIFY2(plan.problems.isEmpty(), qPrintable(problemText(plan)));
+        state = plan.result;
+        QCOMPARE(state.settings.revealHotkey, u"Ctrl+G"_s);
+        for (const auto& other : {u"Results/OpenHotkey"_s, u"Results/PreviewHotkey"_s})
+            QVERIFY(!makePlan(state, one(other, u"Ctrl+G"_s), env).problems.isEmpty());
+        state.settings.terminalHotkey = u"Alt+T"_s;
+        for (const auto& chord : {u"Alt+T"_s, u"Alt+P"_s, u"Ctrl+O"_s, u"F2"_s, u"Space"_s})
+            QVERIFY2(!makePlan(state, one(key, chord), env).problems.isEmpty(), qPrintable(chord));
     }
 
     void previewHotkey()

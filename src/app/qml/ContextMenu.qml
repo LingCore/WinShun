@@ -177,7 +177,8 @@ Window {
         for (let i = 0; i < entries.length; ++i) {
             const entry = entries[i]
             if (entry.shortcut && !entry.separator && !entry.heading && entry.enabled !== false
-                    && SearchKeys.chordMatches(entry.shortcut, event.key, event.modifiers))
+                    && (SearchKeys.chordMatches(entry.shortcut, event.key, event.modifiers)
+                        || (entry.alternateShortcut && SearchKeys.chordMatches(entry.alternateShortcut, event.key, event.modifiers))))
                 return i
         }
         return -1

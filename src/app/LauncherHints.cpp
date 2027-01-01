@@ -917,7 +917,7 @@ void Launcher::refreshKeyHints()
             // A file's row (GitHub #448): Ctrl+Enter shows it in its folder
             // when the plugin has no second action of its own (performPlugin).
             if (second.isEmpty() && p.actions.size() < 2 && !plugin::fileOf(*r).isEmpty()) {
-                secondKeys = u"Ctrl+Enter"_s;
+                secondKeys = revealShortcut();
                 second = tr("打开位置");
             }
         }
@@ -958,7 +958,7 @@ void Launcher::refreshKeyHints()
             if (!terminalTypedIn(*r).isEmpty())
                 enter = admin ? tr("以管理员身份在此文件夹打开") : tr("在此文件夹打开");
             if (!r->target.isEmpty()) {
-                secondKeys = u"Ctrl+Enter"_s;
+                secondKeys = revealShortcut();
                 second = r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开位置");
             }
         }
@@ -966,7 +966,7 @@ void Launcher::refreshKeyHints()
         enter = r->isDir ? tr("打开文件夹") : adminRemembered(*r) ? tr("以管理员身份运行") : tr("打开");
         if (!terminalTypedIn(*r).isEmpty())
             enter = adminRemembered(*r) ? tr("以管理员身份在此文件夹打开") : tr("在此文件夹打开");
-        secondKeys = u"Ctrl+Enter"_s;
+        secondKeys = revealShortcut();
         // Typed in a folder's window: its direct items are followed there as the
         // keys move; the rest are not (that would navigate the tab), Ctrl+Enter
         // takes the tab to them (App::revealInTypingTab, GitHub #182).

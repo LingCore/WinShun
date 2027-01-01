@@ -552,9 +552,11 @@ struct Settings {
     // A second key that opens the result as Enter does (GitHub #293); local,
     // empty: none. Never Space, nor the preview's (previewkeys::normalizedOpen).
     QString openHotkey;
+    QString revealHotkey; // optional, only for rows with a file location (#937)
     QString terminalHotkey;
     QList<rowactions::Program> resultPrograms;
-    bool fileHotkeyTaken(const QString& key, int except = -2) const;
+    QStringList activeGlobalHotkeys() const;
+    bool fileHotkeyTaken(const QString& key, const QString* except = nullptr) const;
     // What 在终端中打开 starts (GitHub #386; shell::installedTerminals): cmd,
     // powershell, pwsh, wt, gitbash, wsl, or custom: terminalCommand, run in
     // the folder with {query} for it.
