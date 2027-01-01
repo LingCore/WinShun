@@ -350,7 +350,10 @@ bool Planner::save(int index, const QJsonObject& values)
         return false;
     events = rows;
     const auto next = e.next(today);
-    select(iso(next.isValid() ? next : e.date));
+    const auto target = next.isValid() ? next : e.date;
+    if (target.isValid())
+        selected = target;
+    emit changed();
     tick(QDateTime::currentDateTime());
     return true;
 }

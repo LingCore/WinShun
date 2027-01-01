@@ -30,6 +30,44 @@ private slots:
         QCOMPARE(changed.size(), 2);
     }
 
+    void savingReminderNotifiesEvenWhenSelectedDateUnchanged()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Planner planner(dir.path());
+        const QString todayIso = QDate::currentDate().toString(Qt::ISODate);
+        QCOMPARE(planner.month().value(u"selected"_s).toString(), todayIso);
+
+        QSignalSpy changed(&planner, &Planner::changed);
+        const QJsonObject first {{u"title"_s, u"提醒测试"_s}, {u"date"_s, todayIso}, {u"kind"_s, Countdown},
+            {u"moon"_s, false}, {u"lead"_s, 0}, {u"time"_s, u"23:59"_s}};
+        QVERIFY(planner.save(-1, first));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(planner.agenda().size(), 1);
+        QVERIFY(planner.month().value(u"hasSelectedEvents"_s).toBool());
+
+        auto edited = first;
+        edited.insert(u"title"_s, u"已修改"_s);
+        QVERIFY(planner.save(0, edited));
+        QCOMPARE(changed.size(), 2);
+        QCOMPARE(planner.agenda().first().toMap().value(u"title"_s).toString(), u"已修改"_s);
+
+        const QString otherIso = QDate::currentDate().addDays(3).toString(Qt::ISODate);
+        const QJsonObject other {{u"title"_s, u"三天后"_s}, {u"date"_s, otherIso}, {u"kind"_s, Countdown},
+            {u"moon"_s, false}, {u"lead"_s, 0}, {u"time"_s, u"09:00"_s}};
+        QVERIFY(planner.save(-1, other));
+        QCOMPARE(changed.size(), 3);
+        QCOMPARE(planner.month().value(u"selected"_s).toString(), otherIso);
+
+        const QString pastIso = QDate::currentDate().addDays(-2).toString(Qt::ISODate);
+        planner.select(pastIso);
+        QCOMPARE(changed.size(), 4);
+        const QJsonObject past {{u"title"_s, u"过去"_s}, {u"date"_s, pastIso}, {u"kind"_s, Countdown},
+            {u"moon"_s, false}, {u"lead"_s, -1}, {u"time"_s, u"09:00"_s}};
+        QVERIFY(planner.save(-1, past));
+        QCOMPARE(changed.size(), 5);
+    }
+
     void clockFormat()
     {
         QTemporaryDir folder;
