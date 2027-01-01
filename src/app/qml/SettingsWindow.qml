@@ -6103,60 +6103,57 @@ Window {
                 title: qsTr("附加搜索源与匹配模式")
                 glyph: "\uE721"
 
-                SettingRow {
-                    title: qsTr("搜索应用")
-                    keywords: qsTr("应用;程序;软件;开始菜单;启动;全部;关闭;app").split(";")
-                    tip: qsTr("在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）")
+                component MatchSwitch: SettingRow {
+                    id: option
+                    required property bool checked
+                    property alias switchName: control.objectName
+                    property string switchLabel: title
+                    signal toggled(bool on)
 
                     ToggleSwitch {
+                        id: control
                         dpr: window.dpr
-                        checked: window.editor.searchApps
-                        Accessible.name: qsTr("搜索应用")
-                        onToggled: (on) => window.editor.searchApps = on
+                        checked: option.checked
+                        Accessible.name: option.switchLabel
+                        onToggled: (on) => option.toggled(on)
                     }
                 }
 
-                SettingRow { // the open windows among the rows, to switch to (GitHub #591)
+                MatchSwitch {
+                    title: qsTr("搜索应用")
+                    keywords: qsTr("应用;程序;软件;开始菜单;启动;全部;关闭;app").split(";")
+                    tip: qsTr("在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）")
+                    checked: window.editor.searchApps
+                    onToggled: (on) => window.editor.searchApps = on
+                }
+
+                MatchSwitch { // the open windows among the rows, to switch to (GitHub #591)
                     sub: true
                     shown: window.editor.searchApps
                     title: qsTr("列出已打开的窗口")
                     keywords: qsTr("窗口;已打开;切换;切换到窗口;标签;浏览器;应用;window;switch").split(";")
                     description: window.editor.searchWindows ? qsTr("标为“已打开”，按 Enter 直接切换过去") : ""
                     tip: qsTr("按程序名找到的排最前，仅标题命中的排在应用后面；关闭后输入程序名总是启动新窗口")
-
-                    ToggleSwitch {
-                        objectName: "searchWindowsSwitch"
-                        dpr: window.dpr
-                        checked: window.editor.searchWindows
-                        Accessible.name: qsTr("列出已打开的窗口")
-                        onToggled: (on) => window.editor.searchWindows = on
-                    }
+                    switchName: "searchWindowsSwitch"
+                    checked: window.editor.searchWindows
+                    onToggled: (on) => window.editor.searchWindows = on
                 }
 
-                SettingRow {
+                MatchSwitch {
                     title: qsTr("搜索系统设置")
                     keywords: qsTr("设置;系统设置;控制面板;系统开关;蓝牙;音量;全部;关闭;settings").split(";")
                     description: qsTr("Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.searchSystem
-                        Accessible.name: qsTr("搜索系统设置")
-                        onToggled: (on) => window.editor.searchSystem = on
-                    }
+                    checked: window.editor.searchSystem
+                    onToggled: (on) => window.editor.searchSystem = on
                 }
 
-                SettingRow {
+                MatchSwitch {
                     title: qsTr("正则模式（Ctrl+R）")
                     keywords: qsTr("正则;正则表达式;regex;Everything;Ctrl+R;匹配").split(";")
                     tip: qsTr("每个词按正则表达式匹配名字或内容，如 %1；ext:、!排除、“ | ”照常可用。搜索框按 Ctrl+R 开关（旁显 .*），也可在单个词前加 regex:").arg("^IMG_\\d{4}")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.regexMode
-                        Accessible.name: qsTr("正则模式")
-                        onToggled: (on) => window.editor.regexMode = on
-                    }
+                    switchLabel: qsTr("正则模式")
+                    checked: window.editor.regexMode
+                    onToggled: (on) => window.editor.regexMode = on
                 }
 
                 SettingRow {
