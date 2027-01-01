@@ -1525,6 +1525,85 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
         check(!pasting() && clipboard.statusText() == Clipboard::tr("处理后没有可粘贴的文字"),
             "empty result tried to overwrite the clipboard");
     }
+
+    // GitHub #936: hiding the search box enables bare 1–9 pasting (and Shift+1–9
+    // for plain/formatted toggle) without Alt/Ctrl, shows row numbers even in the
+    // default "held" hint mode, clears struck-through modifier conflicts, and
+    // yields while naming a group/note or when number keys are turned off.
+    {
+        clipboard.setQuery({});
+        clipboard.setNumberKeys(u"alt"_s);
+        clipboard.setNumberHints(u"held"_s);
+        clipboard.setNumberKeysLeft(1 << 1); // Alt+1 taken by a global shortcut
+        clipboard.setLayoutOptions(true, false, false); // 显示搜索框 off
+        clipboard.handleShown();
+        settle(window);
+        auto* hints = visualNamed(window->contentItem(), u"clipboardNumberHints"_s);
+        auto* row0 = visualNamed(window->contentItem(), u"clipboardRow-0"_s);
+        check(page->property("directDigits").toBool(), "hiding the search box must enable direct 1–9 pasting");
+        check(hints && hints->property("shown").toBool(), "direct 1–9 mode must show row numbers even when hints are set to held");
+        check(row0 && row0->property("hintModifier").toString().isEmpty() && !row0->property("hintTaken").toBool(),
+            "direct 1–9 mode must show bare digits without Alt+ conflict strikeout");
+        check(saveGrab(window, output.filePath(u"clipboard-no-search-direct.png"_s)),
+            "direct 1–9 clipboard without a search box did not render");
+        // Row 1 is `sheet` (added at now+1; row 0 is the whitespace entry added at now+2).
+        key(Qt::Key_2, Qt::NoModifier);
+        const auto rich = PasteWriteProbe::takeWrite(clipboard);
+        check(rich.id == sheet && rich.text == column && rich.html == "table",
+            "bare 2 did not paste row 2 with its original formatting");
+        // Shift+2 (US shifted Key_At) pastes the same row as plain text.
+        key(Qt::Key_At, Qt::ShiftModifier);
+        const auto plain = PasteWriteProbe::takeWrite(clipboard);
+        check(plain.id == sheet && plain.text == column && plain.html.isEmpty(),
+            "Shift+2 did not paste row 2 as plain text");
+        // Keypad 2 works the same as main-row 2.
+        key(Qt::Key_2, Qt::KeypadModifier);
+        const auto keypad = PasteWriteProbe::takeWrite(clipboard);
+        check(keypad.id == sheet && keypad.text == column, "keypad 2 did not paste row 2");
+        // Auto-repeat of a held bare digit does not paste again.
+        {
+            QMetaObject::invokeMethod(page, "focusSearch");
+            QKeyEvent repeat(QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, u"2"_s, true);
+            QCoreApplication::sendEvent(window, &repeat);
+            settle(window);
+            check(!pasting(), "auto-repeated bare 2 pasted again");
+        }
+        // "off" hides row hints even in direct mode, while bare 2 still pastes.
+        clipboard.setNumberHints(u"off"_s);
+        settle(window);
+        check(hints && !hints->property("shown").toBool(), "numberHints off must still hide row numbers in direct mode");
+        clipboard.setNumberHints(u"held"_s);
+        // Entering group search temporarily restores the search field and suspends direct digits.
+        QMetaObject::invokeMethod(page, "beginGroupSearch");
+        settle(window);
+        check(!page->property("directDigits").toBool(), "group search must suspend direct 1–9 pasting");
+        key(Qt::Key_2, Qt::NoModifier);
+        check(!pasting(), "2 pasted while searching groups");
+        QMetaObject::invokeMethod(page, "cancelGroupSearch");
+        settle(window);
+        check(page->property("directDigits").toBool(), "cancelling group search must restore direct 1–9 pasting");
+        // Turning panel number keys off disables bare 1–9 pasting as well.
+        clipboard.setNumberKeys(u"off"_s);
+        settle(window);
+        check(!page->property("directDigits").toBool(), "turning number keys off must disable direct 1–9 pasting");
+        key(Qt::Key_2, Qt::NoModifier);
+        check(!pasting(), "bare 2 pasted when number keys were turned off");
+        // Turning the search box back on disables direct digits and lets 2 search again.
+        clipboard.setNumberKeys(u"alt"_s);
+        clipboard.setLayoutOptions(true, false, true);
+        settle(window);
+        check(!page->property("directDigits").toBool(), "restoring the search box must disable direct 1–9 pasting");
+        {
+            QMetaObject::invokeMethod(page, "focusSearch");
+            QKeyEvent type2(QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, u"2"_s);
+            QCoreApplication::sendEvent(window, &type2);
+            settle(window);
+            check(!pasting() && clipboard.query() == u"2", "with the search box back on, typing 2 must search instead of pasting");
+        }
+        clipboard.setQuery({});
+        clipboard.setNumberKeysLeft(0);
+    }
+
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
     say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them, Ctrl+3 also with the number keys Alt's or off; Ctrl+2 unheld pastes at once; set to copy, a click copies and the window goes (pinned: stays); native clipboard untouched"_s);

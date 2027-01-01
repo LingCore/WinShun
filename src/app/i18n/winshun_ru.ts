@@ -9126,12 +9126,16 @@
         <translation>Общее › Хранение</translation>
     </message>
     <message>
-        <source>未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用</source>
-        <translation>Отключено · Нажмите модификаторную клавишу, чтобы вставить любую строку по букве (включая строки после 9); общий с лаунчером</translation>
+        <source>未开启 · 可设为打开即按字母或数字直接粘贴（含第九条以后），启动器和剪贴板共用</source>
+        <translation>Отключено · Можно сразу открывать с вставкой по буквам или цифрам (включая строки после 9); общий с лаунчером</translation>
     </message>
     <message>
         <source>跟随数字键</source>
         <translation>То же, что клавиши чисел</translation>
+    </message>
+    <message>
+        <source>已开启（%1，打开即直达）· 启动器和剪贴板共用</source>
+        <translation>Включено (%1, сразу при открытии) · Общий с лаунчером</translation>
     </message>
     <message>
         <source>已开启（%1）· 启动器和剪贴板共用</source>
@@ -11851,8 +11855,8 @@
         <translation>Показать строку поиска</translation>
     </message>
     <message>
-        <source>搜索框;搜索;隐藏;关闭;输入框;打字</source>
-        <translation>строка поиска;поиск;скрыть;отключить;поле;набор текста</translation>
+        <source>搜索框;搜索;隐藏;关闭;输入框;打字;数字;1-9;快贴;直贴;quick</source>
+        <translation>строка поиска;поиск;скрыть;отключить;поле;набор текста;цифры;1-9;быстрая вставка</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 KeePass.exe</source>
@@ -12019,8 +12023,8 @@
         <translation>Переворачивает список при открытии над курсором, чтобы свежая запись была ближе; при выключении всегда сверху вниз</translation>
     </message>
     <message>
-        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常可用</source>
-        <translation>При выключении ввод не фильтрует список; стрелки, Enter и клавиши работают</translation>
+        <source>关掉后打字不再搜索，可直接按 1–9 粘贴可见条目（Shift+1–9 切换纯文本或原格式）；方向键、Enter 和快捷键照常可用</source>
+        <translation>При выключении ввод не фильтрует список, а клавиши 1–9 сразу вставляют видимые записи (Shift+1–9 меняет формат); стрелки, Enter и клавиши работают</translation>
     </message>
     <message>
         <source>例如 Win+Alt+V</source>
@@ -12045,6 +12049,14 @@
     <message>
         <source>已内置 Xshell、MobaXterm、PuTTY、mintty，可补充其他终端</source>
         <translation>Встроено для Xshell, MobaXterm, PuTTY и mintty; добавьте другие терминалы здесь</translation>
+    </message>
+    <message>
+        <source>已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 保留格式</source>
+        <translation>Поиск скрыт: 1–9 (или %1+1–9) вставляет видимую запись; с Shift сохраняет форматирование</translation>
+    </message>
+    <message>
+        <source>已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 贴纯文本</source>
+        <translation>Поиск скрыт: 1–9 (или %1+1–9) вставляет видимую запись; с Shift вставляет обычный текст</translation>
     </message>
     <message>
         <source>按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式</source>

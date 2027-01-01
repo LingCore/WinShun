@@ -113,8 +113,10 @@ Window {
         const sections = []
         for (const where of ["global", "launcher", "clipboard"]) {
             const clipboard = where === "clipboard"
-            if (clipboard)
+            if (clipboard) {
                 context.numberModifier = window.editor.clipboardNumberKeys === "alt" ? "Alt" : window.editor.clipboardNumberKeys === "ctrl" ? "Ctrl" : ""
+                context.directDigits = !window.editor.clipboardSearchBox && window.editor.clipboardNumberKeys !== "off"
+            }
             for (const entry of Shortcuts.entries(where, context, false)) {
                 const title = where === "global" ? qsTr("打开 Win顺")
                               : clipboard ? qsTr("剪贴板 · %1").arg(entry.group) : qsTr("搜索框 · %1").arg(entry.group)
@@ -9223,8 +9225,8 @@ Window {
                     // them); typed letters search nothing (ClipboardPage.fieldShown).
                     sub: true
                     title: qsTr("显示搜索框")
-                    keywords: qsTr("搜索框;搜索;隐藏;关闭;输入框;打字").split(";")
-                    tip: qsTr("关掉后打字不再搜索；方向键、Enter 和快捷键照常可用")
+                    keywords: qsTr("搜索框;搜索;隐藏;关闭;输入框;打字;数字;1-9;快贴;直贴;quick").split(";")
+                    tip: qsTr("关掉后打字不再搜索，可直接按 1–9 粘贴可见条目（Shift+1–9 切换纯文本或原格式）；方向键、Enter 和快捷键照常可用")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -9534,9 +9536,9 @@ Window {
                     unlocks: [clipNumberHintsRow]
                     keywords: qsTr("快捷键;数字键;序号;Alt+1;Ctrl+1;冲突;hotkey").split(";")
                     description: window.editor.clipboardNumberKeys === "off" ? ""
-                                 : (window.editor.clipboardPlainByDefault
-                                    ? qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式")
-                                    : qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本"))
+                                 : (!window.editor.clipboardSearchBox
+                                    ? (window.editor.clipboardPlainByDefault ? qsTr("已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 保留格式") : qsTr("已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 贴纯文本"))
+                                    : (window.editor.clipboardPlainByDefault ? qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式") : qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本")))
                                    .arg(window.editor.clipboardNumberKeys === "ctrl" ? "Ctrl" : "Alt")
 
                     ScopeTabs {
@@ -9598,16 +9600,11 @@ Window {
                     objectName: "clipboardLetterJumpLink"
                     iconName: "keyboard"
                     title: qsTr("字母直达")
-                    description: {
-                        if (!window.editor.letterJump)
-                            return qsTr("未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用")
-                        const key = window.editor.letterJumpKey === "ctrl" ? "Ctrl"
-                                  : window.editor.letterJumpKey === "alt" ? "Alt"
-                                  : window.editor.letterJumpKey === "shift" ? "Shift"
-                                  : window.editor.clipboardNumberKeys === "off" ? "Ctrl"
-                                  : qsTr("跟随数字键")
-                        return qsTr("已开启（%1）· 启动器和剪贴板共用").arg(key)
-                    }
+                    description: !window.editor.letterJump
+                        ? qsTr("未开启 · 可设为打开即按字母或数字直接粘贴（含第九条以后），启动器和剪贴板共用")
+                        : (window.editor.letterJumpClipboardOnOpen ? qsTr("已开启（%1，打开即直达）· 启动器和剪贴板共用") : qsTr("已开启（%1）· 启动器和剪贴板共用"))
+                          .arg(window.editor.letterJumpKey === "ctrl" ? "Ctrl" : window.editor.letterJumpKey === "alt" ? "Alt"
+                               : window.editor.letterJumpKey === "shift" ? "Shift" : window.editor.clipboardNumberKeys === "off" ? "Ctrl" : qsTr("跟随数字键"))
                     destination: qsTr("结果列表 › 操作习惯")
                     targetPage: "results"
                     targetPart: "letterJumpRow"

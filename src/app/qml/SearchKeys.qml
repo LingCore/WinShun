@@ -56,6 +56,20 @@ QtObject {
         }
     }
 
+    // Digit 1–9 from a key event (0 for anything else): covers main-row 1–9,
+    // keypad 1–9, US shifted symbols (!..( even with scanCode 0), and non-US
+    // shifted top-row digits by scan code (2–10).
+    function digitOf(event: KeyEvent): int {
+        if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9)
+            return event.key - Qt.Key_0
+        if ((event.modifiers & Qt.ShiftModifier) === 0)
+            return 0
+        const base = unshiftedKey(event.key, event.modifiers)
+        if (base >= Qt.Key_1 && base <= Qt.Key_9)
+            return base - Qt.Key_0
+        return event.nativeScanCode >= 2 && event.nativeScanCode <= 10 ? event.nativeScanCode - 1 : 0
+    }
+
     // A US shifted symbol back to the key it is on (Shift+1 comes as "!"),
     // either Enter as Return: the key a chord names, as ClipboardKeys::normalized.
     function unshiftedKey(key: int, modifiers: int): int {

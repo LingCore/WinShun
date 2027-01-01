@@ -9084,12 +9084,16 @@
         <translation>常規 › 儲存</translation>
     </message>
     <message>
-        <source>未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用</source>
-        <translation>未開啟 · 輕按修飾鍵後按字母直接貼上（含第九條以後），啟動器和剪貼簿共用</translation>
+        <source>未开启 · 可设为打开即按字母或数字直接粘贴（含第九条以后），启动器和剪贴板共用</source>
+        <translation>未開啟 · 可設為開啟即按字母或數字直接貼上（含第九條以後），啟動器和剪貼簿共用</translation>
     </message>
     <message>
         <source>跟随数字键</source>
         <translation>跟隨數字鍵</translation>
+    </message>
+    <message>
+        <source>已开启（%1，打开即直达）· 启动器和剪贴板共用</source>
+        <translation>已開啟（%1，開啟即直達）· 啟動器和剪貼簿共用</translation>
     </message>
     <message>
         <source>已开启（%1）· 启动器和剪贴板共用</source>
@@ -11791,8 +11795,8 @@
         <translation>顯示搜尋框</translation>
     </message>
     <message>
-        <source>搜索框;搜索;隐藏;关闭;输入框;打字</source>
-        <translation>搜尋框;搜尋;隱藏;關閉;輸入框;打字</translation>
+        <source>搜索框;搜索;隐藏;关闭;输入框;打字;数字;1-9;快贴;直贴;quick</source>
+        <translation>搜尋框;搜尋;隱藏;關閉;輸入框;打字;數字;1-9;快貼;直貼;quick</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 KeePass.exe</source>
@@ -11959,8 +11963,8 @@
         <translation>開在游標上方時上下倒序，讓最新條目挨著游標；關掉後始終從上往下排</translation>
     </message>
     <message>
-        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常可用</source>
-        <translation>關掉後打字不再搜尋；方向鍵、Enter 和快捷鍵照常可用</translation>
+        <source>关掉后打字不再搜索，可直接按 1–9 粘贴可见条目（Shift+1–9 切换纯文本或原格式）；方向键、Enter 和快捷键照常可用</source>
+        <translation>關掉後打字不再搜尋，可直接按 1–9 貼上可見條目（Shift+1–9 切換純文字或原格式）；方向鍵、Enter 和快捷鍵照常可用</translation>
     </message>
     <message>
         <source>例如 Win+Alt+V</source>
@@ -11985,6 +11989,14 @@
     <message>
         <source>已内置 Xshell、MobaXterm、PuTTY、mintty，可补充其他终端</source>
         <translation>已內建 Xshell、MobaXterm、PuTTY、mintty，可補充其他終端機</translation>
+    </message>
+    <message>
+        <source>已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 保留格式</source>
+        <translation>已關閉搜尋框：可直接按 1–9（或 %1+1–9）貼上，加 Shift 保留格式</translation>
+    </message>
+    <message>
+        <source>已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 贴纯文本</source>
+        <translation>已關閉搜尋框：可直接按 1–9（或 %1+1–9）貼上，加 Shift 貼純文字</translation>
     </message>
     <message>
         <source>按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式</source>

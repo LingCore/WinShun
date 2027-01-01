@@ -9105,12 +9105,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>General › Storage</translation>
     </message>
     <message>
-        <source>未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用</source>
-        <translation>Off · Tap a modifier key to paste any row by letter (including past row 9); shared with launcher</translation>
+        <source>未开启 · 可设为打开即按字母或数字直接粘贴（含第九条以后），启动器和剪贴板共用</source>
+        <translation>Off · Can open directly in letter or digit jump mode (including past row 9); shared with launcher</translation>
     </message>
     <message>
         <source>跟随数字键</source>
         <translation>Same as number keys</translation>
+    </message>
+    <message>
+        <source>已开启（%1，打开即直达）· 启动器和剪贴板共用</source>
+        <translation>On (%1, jump on open) · Shared with launcher</translation>
     </message>
     <message>
         <source>已开启（%1）· 启动器和剪贴板共用</source>
@@ -11821,8 +11825,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show the search box</translation>
     </message>
     <message>
-        <source>搜索框;搜索;隐藏;关闭;输入框;打字</source>
-        <translation>search box;search;hide;off;field;typing</translation>
+        <source>搜索框;搜索;隐藏;关闭;输入框;打字;数字;1-9;快贴;直贴;quick</source>
+        <translation>search box;search;hide;off;field;typing;digits;1-9;quick paste</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 KeePass.exe</source>
@@ -11989,8 +11993,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Reverses order when opening above the caret so the newest item stays nearest; when off, always lists top to bottom</translation>
     </message>
     <message>
-        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常可用</source>
-        <translation>When off, typing no longer searches; arrow keys, Enter, and shortcuts still work</translation>
+        <source>关掉后打字不再搜索，可直接按 1–9 粘贴可见条目（Shift+1–9 切换纯文本或原格式）；方向键、Enter 和快捷键照常可用</source>
+        <translation>When off, typing no longer searches and bare 1–9 pastes visible items directly (Shift+1–9 toggles plain or formatted paste); arrows, Enter, and shortcuts still work</translation>
     </message>
     <message>
         <source>例如 Win+Alt+V</source>
@@ -12015,6 +12019,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>已内置 Xshell、MobaXterm、PuTTY、mintty，可补充其他终端</source>
         <translation>Built-in for Xshell, MobaXterm, PuTTY, and mintty; add other terminals here</translation>
+    </message>
+    <message>
+        <source>已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 保留格式</source>
+        <translation>Search box hidden: press 1–9 directly (or %1+1–9) to paste; add Shift to keep formatting</translation>
+    </message>
+    <message>
+        <source>已关闭搜索框：可直接按 1–9（或 %1+1–9）粘贴，加 Shift 贴纯文本</source>
+        <translation>Search box hidden: press 1–9 directly (or %1+1–9) to paste; add Shift for plain text</translation>
     </message>
     <message>
         <source>按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式</source>

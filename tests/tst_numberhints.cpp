@@ -35,6 +35,8 @@ private slots:
     {
         // NumberHints.qml is loaded from the source folder: its C++ part by hand.
         qmlRegisterType<ws::OpeningKeys>("WinShun", 1, 0, "OpeningKeys");
+        const QUrl qmlDir = QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/../src/app/qml/"_s);
+        qmlRegisterSingletonType(qmlDir.resolved(QUrl(u"SearchKeys.qml"_s)), "WinShun", 1, 0, "SearchKeys");
     }
 
     void fileSizeSettings()
@@ -121,6 +123,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(R"(
             import QtQuick
+            import WinShun
             import "../src/app/qml"
             Item {
                 width: 200; height: 60
@@ -306,6 +309,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(R"(
             import QtQuick
+            import WinShun
             import "../src/app/qml"
             Item {
                 width: 200; height: 60
@@ -463,6 +467,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(R"(
             import QtQuick
+            import WinShun
             import "../src/app/qml"
             Item {
                 width: 200; height: 60
@@ -978,6 +983,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(R"(
             import QtQuick
+            import WinShun
             import "../src/app/qml"
             Item {
                 width: 200; height: 60
@@ -1318,6 +1324,82 @@ private slots:
             QVERIFY2(timer.elapsed() < 100,
                 qPrintable(u"ShownRows::recompute(true) x40 on 50,000 rows took %1 ms"_s.arg(timer.elapsed())));
         }
+    }
+
+    // GitHub #936: hiding the clipboard search box enables bare 1–9 pasting;
+    // NumberHints.forceShow exposes row numbers in the default "held" mode
+    // while still respecting "off" and letter-jump mode, and SearchKeys.digitOf
+    // maps 1–9 across main row, keypad, US shifted symbols, and non-US scan codes.
+    void forceShowAndDirectDigits()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import WinShun
+            import "../src/app/qml"
+            Item {
+                width: 200; height: 60
+                property alias hints: hints
+                property alias reader: reader
+                NumberHints { id: hints; listening: true; key: Qt.Key_Alt; mode: "held" }
+                Item {
+                    id: reader
+                    property int digit: -1
+                    Keys.onPressed: event => digit = SearchKeys.digitOf(event)
+                }
+            }
+        )", QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/direct-digits.qml"_s));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto* hints = root->property("hints").value<QObject*>();
+        auto* reader = root->property("reader").value<QObject*>();
+
+        // Default "held" mode: hidden until held, shown immediately when forceShow is on.
+        QVERIFY(!hints->property("shown").toBool());
+        hints->setProperty("forceShow", true);
+        QVERIFY(hints->property("shown").toBool());
+        // "off" still hides hints even with forceShow.
+        hints->setProperty("mode", u"off"_s);
+        QVERIFY(!hints->property("shown").toBool());
+        // "always" stays shown.
+        hints->setProperty("mode", u"always"_s);
+        QVERIFY(hints->property("shown").toBool());
+        // Back to "held": letter-jump armed yields to letters.
+        hints->setProperty("mode", u"held"_s);
+        hints->setProperty("jumpEnabled", true);
+        hints->setProperty("jumping", true);
+        QVERIFY(!hints->property("shown").toBool());
+        hints->setProperty("jumping", false);
+        QVERIFY(hints->property("shown").toBool());
+        // Number keys turned off (-1): forceShow does not invent numbers.
+        hints->setProperty("key", -1);
+        QVERIFY(!hints->property("shown").toBool());
+
+        const auto digitOf = [&](int key, Qt::KeyboardModifiers modifiers = {}, quint32 scanCode = 0) {
+            reader->setProperty("digit", -1);
+            QKeyEvent event(QEvent::KeyPress, key, modifiers, scanCode, 0, 0);
+            QCoreApplication::sendEvent(reader, &event);
+            return reader->property("digit").toInt();
+        };
+        // Main row and keypad 1–9.
+        for (int n = 1; n <= 9; ++n) {
+            QCOMPARE(digitOf(Qt::Key_0 + n), n);
+            QCOMPARE(digitOf(Qt::Key_0 + n, Qt::KeypadModifier), n);
+        }
+        // US shifted digit symbols (even with scanCode 0, as in synthetic events).
+        const int shifted[] {Qt::Key_Exclam, Qt::Key_At, Qt::Key_NumberSign, Qt::Key_Dollar,
+            Qt::Key_Percent, Qt::Key_AsciiCircum, Qt::Key_Ampersand, Qt::Key_Asterisk, Qt::Key_ParenLeft};
+        for (int i = 0; i < 9; ++i)
+            QCOMPARE(digitOf(shifted[i], Qt::ShiftModifier), i + 1);
+        // Non-US shifted symbol resolved by top-row scan codes 2–10.
+        QCOMPARE(digitOf(Qt::Key_section, Qt::ShiftModifier, 4), 3);
+        QCOMPARE(digitOf(Qt::Key_QuoteDbl, Qt::ShiftModifier, 3), 2);
+        // Non-digits rejected (0, letters, shifted 0, unshifted symbol on scan code 2).
+        QCOMPARE(digitOf(Qt::Key_0), 0);
+        QCOMPARE(digitOf(Qt::Key_ParenRight, Qt::ShiftModifier, 11), 0);
+        QCOMPARE(digitOf(Qt::Key_A), 0);
+        QCOMPARE(digitOf(Qt::Key_Exclam, Qt::NoModifier, 2), 0);
     }
 };
 

@@ -721,6 +721,6 @@ Item {
                 : !onKeys ? ""
                 : row.hintLetter.length > 0
                     ? (row.hintArmed ? row.hintLetter : qsTr("轻按 %1 后按 %2").arg(row.hintJumpKey).arg(row.hintLetter))
-                : !row.hintTaken ? row.hintModifier + "+" + row.hint : ""
+                : !row.hintTaken ? (row.hintModifier.length > 0 ? row.hintModifier + "+" + row.hint : String(row.hint)) : ""
     }
 }

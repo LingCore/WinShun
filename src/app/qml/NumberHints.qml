@@ -33,6 +33,7 @@ Item {
     property string mode: "held"
     property int key: -1
     property bool listening: false
+    property bool forceShow: false // show numbers immediately in "held" mode (e.g. clipboard without search box, #936)
     property bool held: false
     property bool ready: false
     // When number keys are off and letter jump is enabled, `mode` ("always" |
@@ -40,7 +41,7 @@ Item {
     // tapped; tapping `jumpKey` arms `jumping` and switches them to keycaps.
     readonly property int hintKey: key >= 0 ? key : jumpEnabled ? jumpKey : -1
     readonly property bool shown: hintKey >= 0 && !jumping && !picking
-                                  && (mode === "always" || (mode === "held" && listening && ready))
+                                  && (mode === "always" || (mode === "held" && ((listening && ready) || (forceShow && key >= 0))))
     // Keep opacity warm across armed <-> passive letter toggle in "always" mode
     // so cancelling jump mode swaps badge -> plain letter without blinking out.
     property real hintOpacity: shown || (key < 0 && jumpEnabled && mode === "always" && jumping) ? 1 : 0

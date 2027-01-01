@@ -43,8 +43,10 @@ Item {
     property bool syncingSearch: false
     // The search box shown (设置 › 剪贴板 › 显示搜索框), or naming a group to
     // find. Hidden, the field stays the one the keys go to (arrows, Enter,
-    // Ctrl+… and the rest), read-only: typed letters search nothing.
+    // Ctrl+… and the rest), read-only: typed letters search nothing, and bare
+    // 1–9 directly paste visible rows when number keys are on (#936).
     readonly property bool fieldShown: clipboard.searchBox || findingGroup
+    readonly property bool directDigits: !fieldShown && numberKey >= 0 && !tabs.naming && editingId === 0
     // A program is being named in the search ("@", "@wx"; GitHub #598): its
     // choices take the categories' row (ClipSources), but not from a name
     // or a note being typed there.
@@ -325,6 +327,7 @@ Item {
         key: page.numberKey
         // Over another app the existing KeyRouter delivers modifier keys too.
         listening: page.visible && (page.Window.active || page.clipboard.keysRouted) && !page.menuOpen
+        forceShow: page.directDigits
         // 字母直达 (GitHub #175); not while a group is looked for or an entry's words are changed.
         jumpEnabled: page.clipboard.letterJump && !page.findingGroup && page.editingId === 0
         // 打开即直达 (Settings::letterJumpClipboardOnOpen): it opens emptied (onShown);
@@ -902,13 +905,16 @@ Item {
             return
         }
         const others = (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) !== numberModifier
+        const bareDigit = directDigits && !pictureViewOpen && !clipboard.holding
+            && (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) === 0
         // Its hotkey held: a digit with the hotkey's own modifiers is a row's
         // number too, whatever the number keys are (Ctrl+` held, 3; GitHub #539).
         const heldNumber = clipboard.holding && holdModifiers !== 0 && (event.modifiers & Qt.KeypadModifier) === 0
             && (event.modifiers === holdModifiers || event.modifiers === (holdModifiers | Qt.ShiftModifier))
-        if (((numberModifier >= 0 && !others) || heldNumber) && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-            const row = shownRows.rowOf(event.key - Qt.Key_0)
-            if (row >= 0 && (heldNumber || numberUsable(event.key - Qt.Key_0))) {
+        const digit = SearchKeys.digitOf(event)
+        if (digit > 0 && ((numberModifier >= 0 && !others) || bareDigit || heldNumber)) {
+            const row = shownRows.rowOf(digit)
+            if (row >= 0 && (!bareDigit || !event.isAutoRepeat) && (bareDigit || heldNumber || numberUsable(digit))) {
                 list.currentIndex = row
                 if (clipboard.holding) { // its hotkey held: picked, letting go pastes it (GitHub #539)
                     clipboard.clearSelection()
@@ -1782,8 +1788,8 @@ Item {
                         hintJumpKey: numberHints.jumpKeyName
                         reserveHintSpace: (page.numberKey >= 0 && page.clipboard.numberHints !== "off") || page.clipboard.letterJump
                         hintOpacity: numberHints.hintOpacity
-                        hintModifier: page.numberKey === Qt.Key_Control ? "Ctrl" : "Alt"
-                        hintTaken: clipRow.hint > 0 && !page.numberUsable(clipRow.hint)
+                        hintModifier: page.directDigits ? "" : (page.numberKey === Qt.Key_Control ? "Ctrl" : "Alt")
+                        hintTaken: !page.directDigits && clipRow.hint > 0 && !page.numberUsable(clipRow.hint)
                         pasteTip: page.pasteLabel
                         previewShortcut: page.actionKeyText("TogglePreview")
                         pinShortcut: page.actionKeyText("Pin")
@@ -2429,6 +2435,7 @@ Item {
                 where: "clipboard"
                 context: ({
                     numberModifier: page.numberKey < 0 ? "" : modifier, // the numbers in the rows' left column
+                    directDigits: page.directDigits,
                     intoField: page.intoField,
                     plainByDefault: page.clipboard.pastePlain,
                     holdKey: page.clipboard.holdToStep ? page.clipboard.shortcut : "",

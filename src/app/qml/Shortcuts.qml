@@ -78,12 +78,16 @@ QtObject {
         { where: "launcher", group: qsTr("窗口"), keys: "Ctrl+,", text: qsTr("打开 Win顺 设置") },
         { where: "launcher", group: qsTr("窗口"), keys: "Esc", text: qsTr("关闭；选中了多行时先取消选择") },
         // the clipboard
-        { where: "clipboard", group: qsTr("粘贴"), brief: true, keys: c => c.numberModifier.length > 0 ? c.numberModifier + "+1…9" : "", text: qsTr("粘贴第几条"),
+        { where: "clipboard", group: qsTr("粘贴"), brief: true,
+          keys: c => c.directDigits ? "1…9" : (c.numberModifier.length > 0 ? c.numberModifier + "+1…9" : ""),
+          text: qsTr("粘贴第几条"),
           when: c => c.numberModifier.length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardNumberKeysRow" } },
         { where: "clipboard", group: qsTr("粘贴"), brief: true, keys: "Shift+Enter", text: c => c.plainByDefault ? qsTr("保留格式粘贴") : qsTr("粘贴为纯文本"), when: c => !c.intoField },
         { where: "clipboard", group: qsTr("粘贴"), keys: c => clipKey(c, "TypeText", ""), text: qsTr("逐字输入（模拟键盘）"),
           when: c => !c.intoField && clipKey(c, "TypeText", "").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
-        { where: "clipboard", group: qsTr("粘贴"), keys: c => c.numberModifier.length > 0 ? c.numberModifier + "+Shift+1…9" : "", text: c => c.plainByDefault ? qsTr("第几条保留格式粘贴") : qsTr("第几条粘贴为纯文本"),
+        { where: "clipboard", group: qsTr("粘贴"),
+          keys: c => c.directDigits ? "Shift+1…9" : (c.numberModifier.length > 0 ? c.numberModifier + "+Shift+1…9" : ""),
+          text: c => c.plainByDefault ? qsTr("第几条保留格式粘贴") : qsTr("第几条粘贴为纯文本"),
           when: c => c.numberModifier.length > 0 },
         // Only where it works: a hotkey with something to hold (a lone F9 has not); over
         // another program or into a field of Win顺's own (GitHub #539).
