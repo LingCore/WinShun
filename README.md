@@ -226,6 +226,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.40**
+
+- **时钟与日历 1.5.0**：日程提醒升级为屏幕右下角不抢焦点的置顶提醒卡片，支持「知道了」逐条/全部确认、「10 分钟后」「1 小时后」稍后提醒、点击条目直达对应日期，以及全屏/演示/勿扰自动暂缓与重启保留；同时修复在当前选中日期添加或编辑提醒后列表不刷新的问题。
+- **搜索框宽度恢复**：修复仅拉宽过资源管理器直接打字小框时，设置页「恢复默认宽度」按钮置灰无法重置的问题，现在点击后会同时恢复主搜索框与文件夹直打小框的默认宽度。
+
+详见 [0.99.40 发布说明](docs/release-notes/v0.99.40.md)。
+
 **0.99.39**
 
 - **压缩包内预览**（#925）。在资源管理器进入 ZIP，选中图片、PDF、文本或代码按空格。也可以对压缩包按空格，点清单里的文件查看，返回时保留原位置。
@@ -248,15 +255,7 @@ winget install LingCore.WinShun
 - **功能发现、应用面板与插件库**：搜索框支持「帮助 <词>」直查功能/设置/插件库，设置搜索兜底匹配未装插件；应用面板新增拼音 A–Z 索引栏、收藏分组与重排；插件库新增「只看官方」筛选开关。
 - **音视频预览与官方插件更新**：音视频预览记住上次音量和静音状态（#923）；**时钟与日历 1.3.0** 支持 `{n}` 手动换行并修复竖向/单行任务栏时钟截断与经典任务栏提示（#929、#927）；**桌面盒子 1.16.0** 支持自定义贴边胶囊展开/收起延迟并修复重命名误收起；修复 `Server/srvsvc` 异常下的快捷方式创建卡顿、卡死对话框跳转及插件原生界面纵向拉伸问题（**一言 1.1.1**）。
 
-详见 [0.99.37 发布说明](docs/release-notes/v0.99.37.md)。
-
-**0.99.36**
-
-- **时钟与日历 1.2.0**（#920）：自定义 Windows 11 原生任务栏时钟、农历/节气/调休月历与可点击跳转的农历/公历提醒。
-- **收藏仅图标无字模式**：在「设置 › 结果列表 › 收藏的样式」三选一中新增「仅图标」，收紧网格、隐藏常驻名称，悬停查看全名与路径。
-- **截图与录屏 1.12.0 & 翻译 2.16.0**：截图翻译支持在线与本地模型流式预览和限流协调重试；支持录屏中正常截图、圆角贴图边框与阴影、Ctrl 单击二维码按钮直达网页（#919），并修复跨 DPI 缩放切屏时的窗口裁切问题。
-
-详见 [0.99.36 发布说明](docs/release-notes/v0.99.36.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.37 发布说明](docs/release-notes/v0.99.37.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -546,6 +545,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.40**
+
+- **Clock and calendar 1.5.0**: due reminders now open as a persistent, non-focus-stealing topmost alert card at the bottom-right corner with individual or bulk **Got it**, **10 min** / **1 hour** snooze, click-to-jump to that date, full-screen/Do Not Disturb deferral, and restart persistence; also fixes the reminder list not refreshing after adding or editing a reminder on the currently selected date.
+- **Reset search box width**: fixes **Settings › Appearance › Search box width › Reset to default width** staying disabled when only the File Explorer typing box was widened; clicking it now resets both the main search box and the folder typing box.
+
+See the [0.99.40 release notes](docs/release-notes/v0.99.40.md).
+
 **0.99.39**
 
 - **Preview files inside archives** (#925). Open a ZIP in File Explorer and press Space on an image, PDF, text file or source file. You can also press Space on the archive and click a file in the list. Going back restores your place.
@@ -568,15 +574,7 @@ See the [0.99.38 release notes](docs/release-notes/v0.99.38.md).
 - **Feature discovery, Apps grid & Plugin library**: type `help <topic>` to search built-in features, settings and library plugins directly, with uninstalled plugin fallback in Settings search; Apps grid adds an A–Z / # quick-jump rail, favorite groups and drag/`Alt+←`/`→` reordering; Plugin library adds an **Official only** filter.
 - **Media preview & plugin updates**: audio and video previews remember volume and mute across restarts (#923); **Clock and calendar 1.3.0** adds `{n}` manual line breaks and fixes vertical/single-line taskbar clock clipping (#929, #927); **Desktop Boxes 1.16.0** adds configurable edge capsule expand/collapse delays; fixes 40 s shortcut creation stalls under broken `Server/srvsvc`, hung file-dialog jumps and tall native plugin UI stretching (**One line 1.1.1**).
 
-See the [0.99.37 release notes](docs/release-notes/v0.99.37.md).
-
-**0.99.36**
-
-- **Clock and calendar 1.2.0** (#920): native Windows 11 taskbar clock customization, Chinese lunar/solar-term/holiday calendar, and clickable solar/lunar reminders.
-- **Icons only favorites mode**: added **Icons only** to Settings › Result list › Favorites style for a tighter caption-free icon grid with full name and path on hover.
-- **Screenshot and recording 1.12.0 & Translate 2.16.0**: live streaming translation preview for online and local models with coordinated rate-limit backoff; capture during active recording, curved borders and soft shadows for rounded pins, Ctrl-click QR buttons to open links directly (#919), and cross-DPI window clipping fixes.
-
-See the [0.99.36 release notes](docs/release-notes/v0.99.36.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.37 release notes](docs/release-notes/v0.99.37.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
