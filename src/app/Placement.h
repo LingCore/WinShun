@@ -227,12 +227,14 @@ public:
     // Native resizing on all edges, separate from the launcher's centred width grip.
     void enableWindowSizing() { m_windowSizingEnabled = true; }
     bool windowSizing() const { return m_windowSizing; }
-    bool customWidth() const { return m_defaultWidth > 0 && m_wantedWidth != m_defaultWidth; }
+    bool customWidth() const; // main search box or folder-typing corner box width differs from default
     // A press on its left or right edge (WindowFrame::sideGrabbed): the
     // window follows the pointer until the button is let go; Esc puts it back.
     void beginSizing(bool left);
-    // Back to the default width, centred where it is (a double click on the edge, the settings).
+    // Back to the default width for the active box (a double click on the edge).
     Q_INVOKABLE void resetWidth();
+    // Back to the default width for both the search box and the folder-typing box (the settings).
+    void resetAllWidths();
 
 signals:
     void movingChanged();

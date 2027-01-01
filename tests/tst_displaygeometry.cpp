@@ -361,6 +361,72 @@ private slots:
         QVERIFY(!::IsIconic(reinterpret_cast<HWND>(window->winId())));
     }
 
+    // Folder-typing corner box keeps its own FolderWidth in state.ini: customWidth()
+    // reports it too so Settings' "恢复默认宽度" enables and clears both widths,
+    // while double-clicking an edge (resetWidth) resets only the active mode.
+    void folderWidthCountsAsCustomAndResetsWithSettings()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString statePath = temporary.filePath(u"state.ini"_s);
+        {
+            QSettings state(statePath, QSettings::IniFormat);
+            state.setValue(u"Launcher/Width"_s, 860);
+            state.setValue(u"Launcher/FolderWidth"_s, 620);
+            state.sync();
+        }
+
+        QWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(760, 300);
+        window.create();
+        ws::win::setCloaked(&window, true);
+
+        ws::Placement placement(statePath, u"Launcher"_s);
+        placement.setWindow(&window);
+        placement.rememberWidth(760, 640);
+        QVERIFY(placement.customWidth());
+
+        // Double-clicking the main box's edge resets only Width, keeping FolderWidth.
+        placement.resetWidth();
+        QVERIFY(placement.customWidth());
+        {
+            QSettings mid(settled(statePath), QSettings::IniFormat);
+            QVERIFY(!mid.contains(u"Launcher/Width"_s));
+            QCOMPARE(mid.value(u"Launcher/FolderWidth"_s).toInt(), 620);
+        }
+
+        // Settings' reset clears FolderWidth even when outside folder mode.
+        placement.resetAllWidths();
+        QVERIFY(!placement.customWidth());
+        {
+            QSettings after(settled(statePath), QSettings::IniFormat);
+            QVERIFY(!after.contains(u"Launcher/Width"_s));
+            QVERIFY(!after.contains(u"Launcher/FolderWidth"_s));
+        }
+
+        // And when last placed inside a folder list, resetAllWidths still clears both.
+        {
+            QSettings state(settled(statePath), QSettings::IniFormat);
+            state.setValue(u"Launcher/Width"_s, 860);
+            state.setValue(u"Launcher/FolderWidth"_s, 620);
+            state.sync();
+        }
+        ws::Placement inFolder(statePath, u"Launcher"_s);
+        inFolder.setWindow(&window);
+        inFolder.rememberWidth(760, 640);
+        QScreen* screen = QGuiApplication::primaryScreen();
+        QVERIFY(screen);
+        const QRect listNative = QRect(0, 0, qRound(1200 * screen->devicePixelRatio()), qRound(800 * screen->devicePixelRatio()));
+        inFolder.avoidNative(listNative, screen, true);
+        QVERIFY(inFolder.customWidth());
+        inFolder.resetAllWidths();
+        QVERIFY(!inFolder.customWidth());
+        QSettings finalState(settled(statePath), QSettings::IniFormat);
+        QVERIFY(!finalState.contains(u"Launcher/Width"_s));
+        QVERIFY(!finalState.contains(u"Launcher/FolderWidth"_s));
+    }
+
 private:
     static bool zoomed(QWindow& window) { return ::IsZoomed(reinterpret_cast<HWND>(window.winId())) != FALSE; }
 };

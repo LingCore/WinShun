@@ -470,7 +470,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         });
         editor->setLauncherWidthSet(m_placement->customWidth());
         connect(editor, &SettingsEditor::launcherWidthResetRequested, this, [this, editor] {
-            m_placement->resetWidth();
+            m_placement->resetAllWidths();
             editor->setLauncherWidthSet(m_placement->customWidth());
         });
         connect(editor, &SettingsEditor::shareVerifyRequested, this,

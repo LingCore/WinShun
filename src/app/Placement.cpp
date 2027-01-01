@@ -1600,6 +1600,13 @@ void Placement::keepWidth()
     emit boxWidthChanged();
 }
 
+bool Placement::customWidth() const
+{
+    return m_defaultWidth > 0
+        && (m_wantedWidth != m_defaultWidth
+            || (m_folderWantedWidth > 0 && m_folderWantedWidth != kFolderDefaultWidth));
+}
+
 void Placement::resetWidth()
 {
     if (m_defaultWidth <= 0 || m_sizing)
@@ -1631,6 +1638,43 @@ void Placement::resetWidth()
         keepWidth();
     }
     fitWidth(screen);
+    if (changed)
+        emit widthReset();
+}
+
+void Placement::resetAllWidths()
+{
+    if (m_defaultWidth <= 0 || m_sizing)
+        return;
+    const bool changed = customWidth();
+    m_wantedWidth = m_defaultWidth;
+    m_folderWantedWidth = kFolderDefaultWidth;
+    ini::Store& state = ini::Store::of(m_stateFile);
+    state.remove(m_group + u"/Width"_s);
+    state.remove(m_group + u"/FolderWidth"_s);
+    QScreen* screen = m_window ? m_window->screen() : nullptr;
+    if (folderSizing()) {
+        if (m_window && m_window->isVisible() && screen) {
+            RECT r {};
+            ::GetWindowRect(reinterpret_cast<HWND>(m_hwnd), &r);
+            applySideWidth(qRound(folderWidthOn(screen) * nativeArea(screen).scale), true, r.right);
+            keepWidth();
+        } else if (screen) {
+            const int width = folderWidthOn(screen);
+            if (width != m_boxWidth) {
+                m_boxWidth = width;
+                emit boxWidthChanged();
+            }
+        }
+    } else {
+        if (m_window && m_window->isVisible() && !m_panel && screen) {
+            RECT r {};
+            ::GetWindowRect(reinterpret_cast<HWND>(m_hwnd), &r);
+            applyWidth(qRound(widthOn(screen) * nativeArea(screen).scale), (r.left + r.right) / 2.0);
+            keepWidth();
+        }
+        fitWidth(screen);
+    }
     if (changed)
         emit widthReset();
 }
