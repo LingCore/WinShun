@@ -711,5 +711,52 @@
         <source>%1 天前</source>
         <translation>%1 d ago</translation>
     </message>
+    <message>
+        <source>已过 %1 天 (%2)</source>
+        <translation>%1 d overdue (%2)</translation>
+    </message>
+</context>
+<context>
+    <name>ReminderAlert</name>
+    <message>
+        <source>日历提醒</source>
+        <translation>Calendar reminder</translation>
+    </message>
+    <message>
+        <source>打开日历</source>
+        <translation>Open calendar</translation>
+    </message>
+    <message>
+        <source>%1岁</source>
+        <translation>Age %1</translation>
+    </message>
+    <message>
+        <source>%1周年</source>
+        <translation>%1 yr</translation>
+    </message>
+    <message>
+        <source>知道了</source>
+        <translation>Got it</translation>
+    </message>
+    <message>
+        <source>全部知道了</source>
+        <translation>Dismiss all</translation>
+    </message>
+    <message>
+        <source>10 分钟后</source>
+        <translation>10 min</translation>
+    </message>
+    <message>
+        <source>10 分钟后再次提醒</source>
+        <translation>Remind again in 10 minutes</translation>
+    </message>
+    <message>
+        <source>1 小时后</source>
+        <translation>1 hour</translation>
+    </message>
+    <message>
+        <source>1 小时后再次提醒</source>
+        <translation>Remind again in 1 hour</translation>
+    </message>
 </context>
 </TS>

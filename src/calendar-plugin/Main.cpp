@@ -1,6 +1,7 @@
 #include "Clock.h"
 #include "DiagnosticLog.h"
 #include "Planner.h"
+#include "QuietTime.h"
 #include "../capture-plugin/Protocol.h"
 #include "PopupReveal.h"
 #include "Phosphor.h"
@@ -18,6 +19,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QScreen>
+#include <QSet>
 #include <QThreadPool>
 #include <QTranslator>
 #include <shellapi.h>
@@ -29,8 +31,9 @@ using ws::captureplugin::Protocol;
 extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, int mode)
 {
     // --preview-calendar --date YYYY-MM-DD --page 0|1|2 [--corners round|square]
-    // [--picker] [--edit <index>] renders the month, year/month picker, reminder
-    // (new or existing) or clock settings in --output, without attaching to Explorer.
+    // [--picker] [--edit <index>] [--alert] renders the month, year/month picker,
+    // reminder (new or existing), reminder alert card or clock settings in --output,
+    // without attaching to Explorer.
     const bool preview = mode == 1;
     const auto dir = QString::fromWCharArray(host);
     const auto args = ws::pluginwindow::arguments();
@@ -39,6 +42,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         return i < 0 ? QString() : args.value(i + 1);
     };
     const bool previewPicker = preview && args.contains(u"--picker"_s);
+    const bool previewAlert = preview && args.contains(u"--alert"_s);
     const QString previewEdit = preview ? option(u"--edit"_s) : QString();
     qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
     QByteArray pending;
@@ -80,6 +84,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     QTranslator translator;
     std::unique_ptr<QQmlApplicationEngine> engine;
     std::unique_ptr<QQuickWindow> panel;
+    std::unique_ptr<QQuickWindow> alertWindow;
     const auto appearance = [&](const QJsonObject& a) {
         const auto locale = a.value(u"locale").toString(u"zh"_s);
         qputenv("WS_LOCALE", locale.toUtf8());
@@ -88,9 +93,14 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         ws::uiLanguage::apply(translator, u"calendar"_s, locale);
         if (engine)
             engine->retranslate();
+        const bool dark = app.styleHints()->colorScheme() == Qt::ColorScheme::Dark;
         if (panel) {
             ws::win::styleFramelessWindow(panel.get(), wantBackdrop);
-            ws::win::setDarkFrame(panel.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+            ws::win::setDarkFrame(panel.get(), dark);
+        }
+        if (alertWindow) {
+            ws::win::styleFramelessWindow(alertWindow.get(), wantBackdrop);
+            ws::win::setDarkFrame(alertWindow.get(), dark);
         }
     };
     appearance(look);
@@ -105,6 +115,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     Clock clock;
     ws::PopupReveal reveal;
     reveal.setReleaseDelay(std::chrono::seconds(20));
+    ws::PopupReveal alertReveal;
+    alertReveal.setReleaseDelay(std::chrono::seconds(20));
     QTimer dismiss;
     dismiss.setSingleShot(true);
     dismiss.setInterval(120);
@@ -112,26 +124,35 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     ws::WindowFrame frame(true);
     frame.setFixedSize(true);
     frame.setCaptionGestures(false, false);
-    ws::IdleTrim trim([]() -> const char* { return nullptr; }, [&] { return panel && panel->isVisible(); });
+    ws::WindowFrame alertFrame(true);
+    alertFrame.setFixedSize(true);
+    alertFrame.setCaptionGestures(false, false);
+    ws::IdleTrim trim([]() -> const char* { return nullptr; },
+        [&] { return (panel && panel->isVisible()) || (alertWindow && alertWindow->isVisible()); });
     trim.setTrimAbove(std::size_t {4} << 20);
     QRect anchorArea;
     bool anchorTop = false;
     int revealSerial = 0;
+    int alertRevealSerial = 0;
+    std::function<void()> placeAlert;
+    const auto ensureEngine = [&] {
+        if (engine)
+            return;
+        ws::phosphor::loadFonts();
+        ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(dir));
+        if (wantBackdrop) {
+            QFont font = QGuiApplication::font();
+            font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+            QGuiApplication::setFont(font);
+        }
+        engine = std::make_unique<QQmlApplicationEngine>();
+        engine->addImportPath(dir + u"/qml"_s);
+    };
     const auto show = [&](int page, bool prepare = false, const QString& focusDate = QString()) {
         if (prepare && panel && (panel->isVisible() || panel->isSceneGraphInitialized()))
             return true;
         trim.used();
-        if (!engine) {
-            ws::phosphor::loadFonts();
-            ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(dir));
-            if (wantBackdrop) {
-                QFont font = QGuiApplication::font();
-                font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
-                QGuiApplication::setFont(font);
-            }
-            engine = std::make_unique<QQmlApplicationEngine>();
-            engine->addImportPath(dir + u"/qml"_s);
-        }
+        ensureEngine();
         if (!panel) {
             QQmlComponent component(engine.get(), QUrl(u"qrc:/qt/qml/WinShun/CalendarPanel.qml"_s));
             panel.reset(qobject_cast<QQuickWindow*>(
@@ -201,6 +222,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                         panel->setProperty("pickerOpen", false);
                         trim.poke();
                     }
+                    if (alertWindow && alertWindow->isVisible() && placeAlert)
+                        placeAlert();
                 });
             }
             ws::win::styleFramelessWindow(panel.get(), wantBackdrop);
@@ -262,20 +285,218 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         return true;
     };
 
+    placeAlert = [&] {
+        if (!alertWindow)
+            return;
+        if (preview) {
+            alertWindow->setProperty("available", 600);
+            alertWindow->setPosition(QPoint(-12000, -12000));
+            return;
+        }
+        const QPoint cursor = QCursor::pos();
+        QScreen* screen = QGuiApplication::screenAt(cursor);
+        if (!screen)
+            screen = app.primaryScreen();
+        if (screen)
+            ws::win::moveToMonitorOf(alertWindow.get(), screen->geometry().center());
+        const auto full = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
+        const auto avail = screen ? screen->availableGeometry() : full;
+        const QRect area = avail.adjusted(12, 12, -12, -12);
+        alertWindow->setProperty("available", qMin(area.height(), 520));
+        const int w = alertWindow->width();
+        const int h = alertWindow->height();
+        const bool barTop = avail.top() > full.top();
+        const bool barLeft = avail.left() > full.left();
+        int x = barLeft ? area.left() : area.right() + 1 - w;
+        int y = barTop ? area.top() : area.bottom() + 1 - h;
+        // Avoid overlapping the calendar flyout when both are open on the same screen.
+        if (panel && panel->isVisible() && !reveal.prewarming() && panel->screen() == screen) {
+            if (panel->x() - 12 - w >= area.left())
+                x = panel->x() - 12 - w;
+            else if (panel->x() + panel->width() + 12 + w <= area.right() + 1)
+                x = panel->x() + panel->width() + 12;
+            else
+                y = barTop ? area.bottom() + 1 - h : area.top();
+        }
+        x = qBound(area.left(), x, qMax(area.left(), area.right() + 1 - w));
+        y = qBound(area.top(), y, qMax(area.top(), area.bottom() + 1 - h));
+        if (alertWindow->x() != x || alertWindow->y() != y)
+            alertWindow->setPosition(x, y);
+    };
+
+    const auto ensureAlertWindow = [&]() -> bool {
+        if (alertWindow)
+            return true;
+        trim.used();
+        ensureEngine();
+        QQmlComponent component(engine.get(), QUrl(u"qrc:/qt/qml/WinShun/ReminderAlert.qml"_s));
+        alertWindow.reset(qobject_cast<QQuickWindow*>(
+            component.createWithInitialProperties({{u"planner"_s, QVariant::fromValue(&planner)}})));
+        if (!alertWindow) {
+            qWarning().noquote() << component.errorString();
+            ws::diagnostics::record(u"calendar-alert"_s, {{u"stage"_s, u"qml"_s}});
+            return false;
+        }
+        if (wantBackdrop)
+            ws::win::keepAlpha(alertWindow.get(), false);
+        alertWindow->create();
+        if (!preview) {
+            alertFrame.setWindow(alertWindow.get());
+            alertFrame.setNoActivate(true);
+            alertReveal.setWindow(alertWindow.get());
+            ws::win::keepDarkFrameOnShow(alertWindow.get());
+            ws::win::disableTransitions(alertWindow.get());
+            QObject::connect(alertWindow.get(), &QWindow::heightChanged, &app, [&](int) {
+                if (alertWindow && alertWindow->isVisible())
+                    placeAlert();
+            });
+            QObject::connect(alertWindow.get(), &QWindow::widthChanged, &app, [&](int) {
+                if (alertWindow && alertWindow->isVisible())
+                    placeAlert();
+            });
+            QObject::connect(
+                alertWindow.get(), &QQuickWindow::sceneGraphInvalidated, &app,
+                [&] {
+                    if (!engine || (panel && panel->isVisible()) || (alertWindow && alertWindow->isVisible()))
+                        return;
+                    engine->collectGarbage();
+                    trim.freed();
+                },
+                Qt::QueuedConnection);
+            QObject::connect(alertWindow.get(), &QWindow::visibleChanged, &app, [&](bool visible) {
+                if (!visible)
+                    trim.poke();
+            });
+        }
+        ws::win::styleFramelessWindow(alertWindow.get(), wantBackdrop);
+        return true;
+    };
+
     std::unique_ptr<Protocol> protocol;
     QTimer timer;
+    QTimer snoozeTimer;
+    snoozeTimer.setSingleShot(true);
+    snoozeTimer.setTimerType(Qt::PreciseTimer);
+    QTimer quietPoll;
+    quietPoll.setInterval(5000);
+    QSet<QString> surfacedIds;
+
+    const auto armSnooze = [&] {
+        const auto now = QDateTime::currentDateTime();
+        const auto wake = planner.nextAlertWake(now);
+        if (!wake.isValid()) {
+            snoozeTimer.stop();
+            return;
+        }
+        const qint64 delayMs = std::clamp<qint64>(now.msecsTo(wake), 200, 3600'000);
+        snoozeTimer.start(int(delayMs));
+    };
+
+    const auto sendFallbackToast = [&](const QVariantList& due) {
+        if (!protocol || due.isEmpty())
+            return;
+        QStringList lines;
+        QString firstDate;
+        for (const auto& item : due) {
+            const auto row = item.toMap();
+            if (firstDate.isEmpty())
+                firstDate = row.value(u"targetDate"_s).toString();
+            lines << row.value(u"whenLabel"_s).toString() + u" · "_s + row.value(u"title"_s).toString();
+        }
+        const QString query = firstDate.isEmpty() ? u"cal open"_s : u"cal open:"_s + firstDate;
+        const QJsonArray click {QJsonObject {{u"type"_s, u"setQuery"_s}, {u"text"_s, query}}};
+        protocol->notify(u"winshun/notify"_s,
+            {{u"toast"_s, true}, {u"title"_s, Planner::tr("日历提醒 · %1").arg(due.size())},
+                {u"text"_s, lines.join(u'\n')}, {u"click"_s, click}});
+    };
+
+    const auto syncAlertWindow = [&](bool chimeIfNew) {
+        const auto due = planner.dueAlerts();
+        armSnooze();
+        QSet<QString> currentIds;
+        for (const auto& item : due)
+            currentIds.insert(item.toMap().value(u"id"_s).toString());
+        surfacedIds.intersect(currentIds);
+        if (due.isEmpty()) {
+            quietPoll.stop();
+            if (alertWindow && alertWindow->isVisible())
+                alertWindow->hide();
+            return;
+        }
+        if (!preview && quietTimeActive() && !(alertWindow && alertWindow->isVisible())) {
+            if (!quietPoll.isActive())
+                quietPoll.start();
+            return;
+        }
+        quietPoll.stop();
+        bool hasNew = false;
+        for (const auto& id : currentIds) {
+            if (!surfacedIds.contains(id))
+                hasNew = true;
+        }
+        if (!ensureAlertWindow()) {
+            if (hasNew)
+                sendFallbackToast(due);
+            surfacedIds = currentIds;
+            return;
+        }
+        surfacedIds = currentIds;
+        const bool wasVisible = alertWindow->isVisible() && !alertReveal.prewarming();
+        placeAlert();
+        ws::win::setDarkFrame(alertWindow.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+        if (preview) {
+            ws::win::setCloaked(alertWindow.get(), true);
+            alertWindow->setFlag(Qt::WindowDoesNotAcceptFocus, true);
+            alertWindow->show();
+        } else {
+            if (!wasVisible)
+                alertWindow->setProperty("revealSerial", ++alertRevealSerial);
+            alertWindow->setProperty("_q_showWithoutActivating", true);
+            alertReveal.show();
+            alertWindow->setProperty("_q_showWithoutActivating", QVariant());
+            ::SetWindowPos(reinterpret_cast<HWND>(alertWindow->winId()), HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (chimeIfNew && hasNew)
+                ::MessageBeep(MB_ICONASTERISK);
+        }
+    };
+
     if (preview) {
-        if (!show(option(u"--page"_s).toInt()))
-            return 3;
-        QTimer::singleShot(600, &app, [&] {
-            const auto out = option(u"--output"_s);
-            const auto image = panel->grabWindow();
-            const bool ok = !out.isEmpty() && QDir().mkpath(out) && image.save(out + u"/calendar.png"_s);
-            app.exit(ok ? 0 : 4);
-        });
+        if (previewAlert) {
+            const auto previewDate = QDate::fromString(option(u"--date"_s), Qt::ISODate);
+            const QDate d = previewDate.isValid() ? previewDate : QDate::currentDate();
+            if (planner.dueAlerts().isEmpty())
+                planner.tick(QDateTime(d, QTime(12, 0)));
+            if (!ensureAlertWindow())
+                return 3;
+            placeAlert();
+            ws::win::setDarkFrame(alertWindow.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+            ws::win::setCloaked(alertWindow.get(), true);
+            alertWindow->setFlag(Qt::WindowDoesNotAcceptFocus, true);
+            alertWindow->show();
+            QTimer::singleShot(600, &app, [&] {
+                const auto out = option(u"--output"_s);
+                const auto image = alertWindow->grabWindow();
+                const bool ok = !out.isEmpty() && QDir().mkpath(out) && image.save(out + u"/calendar.png"_s);
+                app.exit(ok ? 0 : 4);
+            });
+        } else {
+            if (!show(option(u"--page"_s).toInt()))
+                return 3;
+            QTimer::singleShot(600, &app, [&] {
+                const auto out = option(u"--output"_s);
+                const auto image = panel->grabWindow();
+                const bool ok = !out.isEmpty() && QDir().mkpath(out) && image.save(out + u"/calendar.png"_s);
+                app.exit(ok ? 0 : 4);
+            });
+        }
     } else {
         const auto cleanup = [&] {
             clock.stop();
+            quietPoll.stop();
+            snoozeTimer.stop();
+            if (alertWindow)
+                alertWindow->hide();
             if (panel)
                 panel->hide();
         };
@@ -288,8 +509,14 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             if (method == u"appearance") {
                 appearance(p);
                 emit planner.changed();
+                if (planner.hasPendingAlerts())
+                    emit planner.alertsChanged();
                 clock.apply(planner.clock());
             }
+        });
+        QObject::connect(&planner, &Planner::openCalendarRequested, &app, [&](const QString& targetDate) {
+            dismissGuard.clear();
+            show(0, false, targetDate);
         });
         QObject::connect(protocol.get(), &Protocol::requested, &app,
             [&](const QJsonValue& id, const QString& method, const QJsonObject& reqParams) {
@@ -342,12 +569,13 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             const auto now = QDateTime::currentDateTime();
             planner.tick(now);
             timer.start(60000 - now.time().msecsSinceStartOfDay() % 60000);
+            syncAlertWindow(true);
         });
-        QObject::connect(&planner, &Planner::remind, &app, [&](const QString& title, const QString& text, const QString& targetDate) {
-            const QString query = targetDate.isEmpty() ? u"cal open"_s : u"cal open:"_s + targetDate;
-            const QJsonArray click {QJsonObject {{u"type"_s, u"setQuery"_s}, {u"text"_s, query}}};
-            protocol->notify(
-                u"winshun/notify"_s, {{u"toast"_s, true}, {u"title"_s, title}, {u"text"_s, text}, {u"click"_s, click}});
+        QObject::connect(&planner, &Planner::alertsChanged, &app, [&] { syncAlertWindow(true); });
+        QObject::connect(&quietPoll, &QTimer::timeout, &app, [&] { syncAlertWindow(true); });
+        QObject::connect(&snoozeTimer, &QTimer::timeout, &app, [&] {
+            planner.tick(QDateTime::currentDateTime());
+            syncAlertWindow(true);
         });
         const auto report = [&] {
             const auto text = planner.issue().isEmpty() ? planner.fallback : planner.issue();
@@ -375,9 +603,11 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         timer.setTimerType(Qt::PreciseTimer);
         QObject::connect(&timer, &QTimer::timeout, &app, tick);
         tick();
+        syncAlertWindow(false);
     }
     int result = app.exec();
     QThreadPool::globalInstance()->waitForDone();
+    alertWindow.reset();
     panel.reset();
     engine.reset();
     return result;

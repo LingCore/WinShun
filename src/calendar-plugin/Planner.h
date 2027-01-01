@@ -15,6 +15,7 @@ class Planner : public QObject {
     QML_UNCREATABLE("Owned by the plugin")
     Q_PROPERTY(QVariantMap month READ month NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList agenda READ agenda NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList dueAlerts READ dueAlerts NOTIFY alertsChanged FINAL)
     Q_PROPERTY(QVariantMap clock READ clock NOTIFY clockChanged FINAL)
     Q_PROPERTY(QString issue READ issue NOTIFY problem FINAL)
     Q_PROPERTY(QString fallback MEMBER fallback NOTIFY problem FINAL)
@@ -22,6 +23,10 @@ public:
     explicit Planner(const QString& folder);
     QVariantMap month() const;
     QVariantList agenda() const;
+    QVariantList dueAlerts() const;
+    QVariantList dueAlertsAt(const QDateTime& now) const;
+    QDateTime nextAlertWake(const QDateTime& now) const;
+    bool hasPendingAlerts() const { return !alerts.isEmpty(); }
     QVariantMap clock() const
     {
         auto result = settings.toVariantMap();
@@ -41,31 +46,41 @@ public:
     Q_INVOKABLE int lunarMonthDays(int year, int month, bool leap) const;
     Q_INVOKABLE QString defaultTimeFor(const QString& iso) const;
     Q_INVOKABLE void openSystemDateTime() const;
+    Q_INVOKABLE void openCalendar(const QString& iso = {}) const;
     Q_INVOKABLE QString format(const QString& pattern) const;
     static QString clockText(const QDateTime& now, const QString& pattern);
     Q_INVOKABLE bool configure(const QJsonObject& values);
     Q_INVOKABLE bool save(int index, const QJsonObject& values);
     Q_INVOKABLE bool remove(int index);
+    Q_INVOKABLE void dismissAlerts();
+    Q_INVOKABLE void dismissAlert(const QString& id);
+    Q_INVOKABLE void snoozeAlerts(int minutes);
+    void dismissAlertsAt(const QDateTime& now);
+    void snoozeAlertsAt(int minutes, const QDateTime& now);
     void tick(QDateTime now);
     void reload();
 signals:
     void changed();
+    void alertsChanged();
     void clockChanged();
     void problem();
     void remind(QString title, QString text, QString targetDate);
     void openSystemDateTimeRequested() const;
+    void openCalendarRequested(const QString& iso) const;
 
 private:
     Shift shiftOf(QDate d) const;
     void loadHolidays();
     QString path, holidaysPath, error;
     QDate today = QDate::currentDate(), selected = today;
+    QDateTime lastNow;
     QList<Event> events;
+    QList<ActiveAlert> alerts;
     QHash<int, QHash<int, Shift>> customHolidays;
     QJsonObject settings;
     bool loaded = false;
     bool dirty = false;
-    bool store(const QList<Event>& rows, const QJsonObject& prefs);
+    bool store(const QList<Event>& rows, const QJsonObject& prefs, const QList<ActiveAlert>& pendingAlerts);
     bool failed(const char* stage, int code);
 };
 

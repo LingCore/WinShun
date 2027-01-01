@@ -162,4 +162,22 @@ struct Event {
 
     QDate due(QDate today, QTime now) const { return checkDue(today, now).date; }
 };
+
+struct ActiveAlert {
+    QString id;
+    QString title;
+    QDate eventDate;
+    QDate targetDate;
+    int kind = Countdown;
+    bool moon = false;
+    bool early = false;
+    QTime time {9, 0};
+    QDateTime snoozeUntil {};
+
+    bool isDue(const QDateTime& now) const
+    {
+        return !snoozeUntil.isValid() || snoozeUntil <= now;
+    }
+    bool operator==(const ActiveAlert&) const = default;
+};
 } // namespace ws::calendar

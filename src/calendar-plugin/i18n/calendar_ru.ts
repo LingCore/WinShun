@@ -711,5 +711,52 @@
         <source>%1 天前</source>
         <translation>%1 дн. назад</translation>
     </message>
+    <message>
+        <source>已过 %1 天 (%2)</source>
+        <translation>Прошло %1 дн. (%2)</translation>
+    </message>
+</context>
+<context>
+    <name>ReminderAlert</name>
+    <message>
+        <source>日历提醒</source>
+        <translation>Напоминание</translation>
+    </message>
+    <message>
+        <source>打开日历</source>
+        <translation>Открыть календарь</translation>
+    </message>
+    <message>
+        <source>%1岁</source>
+        <translation>%1 л.</translation>
+    </message>
+    <message>
+        <source>%1周年</source>
+        <translation>%1 г.</translation>
+    </message>
+    <message>
+        <source>知道了</source>
+        <translation>Понятно</translation>
+    </message>
+    <message>
+        <source>全部知道了</source>
+        <translation>Закрыть все</translation>
+    </message>
+    <message>
+        <source>10 分钟后</source>
+        <translation>10 мин</translation>
+    </message>
+    <message>
+        <source>10 分钟后再次提醒</source>
+        <translation>Напомнить через 10 минут</translation>
+    </message>
+    <message>
+        <source>1 小时后</source>
+        <translation>1 ч</translation>
+    </message>
+    <message>
+        <source>1 小时后再次提醒</source>
+        <translation>Напомнить через 1 час</translation>
+    </message>
 </context>
 </TS>

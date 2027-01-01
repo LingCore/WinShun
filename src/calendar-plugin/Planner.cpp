@@ -137,6 +137,42 @@ Event decode(const QJsonObject& o)
         QDate::fromString(o.value(u"sentEarly").toString(), Qt::ISODate)};
 }
 
+QString alertId(const Event& e, QDate targetDate, bool early)
+{
+    return iso(e.date) + u'|' + QString::number(e.kind) + u'|' + (e.moon ? u'1' : u'0') + u'|' + iso(targetDate)
+        + u'|' + (early ? u'1' : u'0') + u'|' + e.title;
+}
+
+QJsonObject encodeAlert(const ActiveAlert& a)
+{
+    QJsonObject o {{u"id"_s, a.id}, {u"title"_s, a.title}, {u"eventDate"_s, iso(a.eventDate)},
+        {u"targetDate"_s, iso(a.targetDate)}, {u"kind"_s, a.kind}, {u"moon"_s, a.moon}, {u"early"_s, a.early},
+        {u"time"_s, a.time.toString(u"HH:mm"_s)}};
+    if (a.snoozeUntil.isValid())
+        o.insert(u"snoozeUntil"_s, a.snoozeUntil.toString(Qt::ISODate));
+    return o;
+}
+
+ActiveAlert decodeAlert(const QJsonObject& o)
+{
+    return {o.value(u"id").toString(), o.value(u"title").toString().trimmed(),
+        dateOf(o.value(u"eventDate").toString()), dateOf(o.value(u"targetDate").toString()),
+        o.value(u"kind").toInt(-1), o.value(u"moon").toBool(), o.value(u"early").toBool(),
+        timeOf(o.value(u"time").toString()),
+        QDateTime::fromString(o.value(u"snoozeUntil").toString(), Qt::ISODate)};
+}
+
+bool validAlert(const ActiveAlert& a)
+{
+    return !a.id.isEmpty() && !a.title.isEmpty() && a.title.size() <= 100 && a.eventDate.isValid()
+        && a.targetDate.isValid() && a.time.isValid() && a.kind >= 0 && a.kind <= Anniversary;
+}
+
+bool alertMatchesEvent(const ActiveAlert& a, const Event& e)
+{
+    return a.eventDate == e.date && a.kind == e.kind && a.moon == e.moon && a.title == e.title;
+}
+
 QString termName(QDate d)
 {
     const int i = term(d);
@@ -277,7 +313,16 @@ void Planner::reload()
                 return void(failed("event", 1));
             rows.append(e);
         }
+        QList<ActiveAlert> pendingAlerts;
+        if (obj.value(u"alerts").isArray()) {
+            for (const auto& item : obj.value(u"alerts").toArray()) {
+                auto a = decodeAlert(item.toObject());
+                if (validAlert(a))
+                    pendingAlerts.append(a);
+            }
+        }
         events = rows;
+        alerts = pendingAlerts;
         settings = obj.value(u"clock").toObject();
         if (!settings.contains(u"align"_s))
             settings.insert(u"align"_s, 0);
@@ -287,9 +332,11 @@ void Planner::reload()
     emit problem();
     emit changed();
     emit clockChanged();
+    if (!alerts.isEmpty())
+        emit alertsChanged();
 }
 
-bool Planner::store(const QList<Event>& rows, const QJsonObject& prefs)
+bool Planner::store(const QList<Event>& rows, const QJsonObject& prefs, const QList<ActiveAlert>& pendingAlerts)
 {
     if (!loaded || fileHeld(path.toStdWString(), std::chrono::milliseconds(0)))
         return failed("access", int(GetLastError()));
@@ -299,8 +346,14 @@ bool Planner::store(const QList<Event>& rows, const QJsonObject& prefs)
     QJsonArray list;
     for (const Event& e : rows)
         list.append(encode(e));
-    const auto bytes
-        = QJsonDocument(QJsonObject {{u"version"_s, 1}, {u"clock"_s, prefs}, {u"events"_s, list}}).toJson();
+    QJsonObject root {{u"version"_s, 1}, {u"clock"_s, prefs}, {u"events"_s, list}};
+    if (!pendingAlerts.isEmpty()) {
+        QJsonArray alertArray;
+        for (const ActiveAlert& a : pendingAlerts)
+            alertArray.append(encodeAlert(a));
+        root.insert(u"alerts"_s, alertArray);
+    }
+    const auto bytes = QJsonDocument(root).toJson();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         return failed("write", file.error());
@@ -320,7 +373,7 @@ bool Planner::configure(const QJsonObject& values)
     QJsonObject normalized = values;
     if (!normalized.contains(u"align"_s))
         normalized.insert(u"align"_s, 0);
-    if (!store(events, normalized))
+    if (!store(events, normalized, alerts))
         return false;
     settings = normalized;
     emit clockChanged();
@@ -335,25 +388,41 @@ bool Planner::save(int index, const QJsonObject& values)
     e.sent = {};
     e.sentEarly = {};
     auto rows = events;
+    auto nextAlerts = alerts;
     if (index < 0)
         rows.append(e);
     else {
         const auto& old = events[index];
-        if (old.date == e.date && old.kind == e.kind && old.moon == e.moon && old.lead == e.lead
-            && old.onDay == e.onDay && old.time == e.time) {
+        const bool sameSchedule = old.date == e.date && old.kind == e.kind && old.moon == e.moon
+            && old.lead == e.lead && old.onDay == e.onDay && old.time == e.time;
+        if (sameSchedule) {
             e.sent = old.sent;
             e.sentEarly = old.sentEarly;
+            if (old.title != e.title) {
+                for (auto& a : nextAlerts) {
+                    if (alertMatchesEvent(a, old)) {
+                        a.title = e.title;
+                        a.id = alertId(e, a.targetDate, a.early);
+                    }
+                }
+            }
+        } else {
+            nextAlerts.removeIf([&](const ActiveAlert& a) { return alertMatchesEvent(a, old); });
         }
         rows[index] = e;
     }
-    if (!store(rows, settings))
+    if (!store(rows, settings, nextAlerts))
         return false;
+    const bool alertsModified = nextAlerts != alerts;
     events = rows;
+    alerts = nextAlerts;
     const auto next = e.next(today);
     const auto target = next.isValid() ? next : e.date;
     if (target.isValid())
         selected = target;
     emit changed();
+    if (alertsModified)
+        emit alertsChanged();
     tick(QDateTime::currentDateTime());
     return true;
 }
@@ -363,22 +432,96 @@ bool Planner::remove(int index)
     if (index < 0 || index >= events.size())
         return false;
     auto rows = events;
-    rows.removeAt(index);
-    if (!store(rows, settings))
+    const Event removed = rows.takeAt(index);
+    auto nextAlerts = alerts;
+    nextAlerts.removeIf([&](const ActiveAlert& a) { return alertMatchesEvent(a, removed); });
+    if (!store(rows, settings, nextAlerts))
         return false;
+    const bool alertsModified = nextAlerts != alerts;
     events = rows;
+    alerts = nextAlerts;
     emit changed();
+    if (alertsModified)
+        emit alertsChanged();
     return true;
+}
+
+void Planner::dismissAlerts()
+{
+    dismissAlertsAt(QDateTime::currentDateTime());
+}
+
+void Planner::dismissAlertsAt(const QDateTime& now)
+{
+    lastNow = now;
+    auto nextAlerts = alerts;
+    nextAlerts.removeIf([&](const ActiveAlert& a) { return a.isDue(now); });
+    if (nextAlerts == alerts)
+        return;
+    if (!store(events, settings, nextAlerts))
+        return;
+    alerts = nextAlerts;
+    emit alertsChanged();
+}
+
+void Planner::dismissAlert(const QString& id)
+{
+    auto nextAlerts = alerts;
+    nextAlerts.removeIf([&](const ActiveAlert& a) { return a.id == id; });
+    if (nextAlerts == alerts)
+        return;
+    if (!store(events, settings, nextAlerts))
+        return;
+    alerts = nextAlerts;
+    emit alertsChanged();
+}
+
+void Planner::snoozeAlerts(int minutes)
+{
+    snoozeAlertsAt(minutes, QDateTime::currentDateTime());
+}
+
+void Planner::snoozeAlertsAt(int minutes, const QDateTime& now)
+{
+    const int clamped = qBound(1, minutes, 24 * 60);
+    lastNow = now;
+    const QDateTime wake = now.addSecs(qint64(clamped) * 60);
+    auto nextAlerts = alerts;
+    bool changedAny = false;
+    for (auto& a : nextAlerts) {
+        if (a.isDue(now)) {
+            a.snoozeUntil = wake;
+            changedAny = true;
+        }
+    }
+    if (!changedAny)
+        return;
+    if (!store(events, settings, nextAlerts))
+        return;
+    alerts = nextAlerts;
+    emit alertsChanged();
 }
 
 void Planner::tick(QDateTime now)
 {
     reload();
+    lastNow = now;
+    bool alertsUpdated = false;
     if (today != now.date()) {
         if (selected == today)
             selected = now.date();
         today = now.date();
         emit changed();
+        if (!alerts.isEmpty())
+            alertsUpdated = true;
+    }
+    // Wake snoozed alerts whose snooze window has elapsed.
+    for (auto& a : alerts) {
+        if (a.snoozeUntil.isValid() && a.snoozeUntil <= now) {
+            a.snoozeUntil = {};
+            dirty = true;
+            alertsUpdated = true;
+        }
     }
     // The host keeps only the newest pending toast. Send the entire group
     // in one, including when waking up with several overdue alerts.
@@ -398,12 +541,23 @@ void Planner::tick(QDateTime now)
                 ? tr("今天")
                 : tr("%1 天后 (%2)").arg(left).arg(alert.date.toString(u"MM-dd"_s));
             due << prefix + u" · "_s + e.title;
+
+            const QString id = alertId(e, alert.date, alert.early);
+            auto existing = std::find_if(alerts.begin(), alerts.end(), [&](const ActiveAlert& a) { return a.id == id; });
+            if (existing != alerts.end()) {
+                existing->snoozeUntil = {};
+            } else {
+                alerts.append(ActiveAlert {id, e.title, e.date, alert.date, e.kind, e.moon, alert.early, e.time, {}});
+            }
+            alertsUpdated = true;
         }
     }
     if (!due.isEmpty())
         emit remind(tr("日历提醒 · %1").arg(due.size()), due.join(u'\n'), iso(firstTarget));
     if (dirty)
-        store(events, settings);
+        store(events, settings, alerts);
+    if (alertsUpdated)
+        emit alertsChanged();
 }
 
 void Planner::select(const QString& isoText)
@@ -473,6 +627,11 @@ QString Planner::defaultTimeFor(const QString& text) const
 void Planner::openSystemDateTime() const
 {
     emit openSystemDateTimeRequested();
+}
+
+void Planner::openCalendar(const QString& iso) const
+{
+    emit openCalendarRequested(iso);
 }
 
 QString Planner::describe(const QString& text) const
@@ -644,5 +803,65 @@ QVariantList Planner::agenda() const
         return rank(a.toMap()) < rank(b.toMap());
     });
     return result;
+}
+
+QVariantList Planner::dueAlerts() const
+{
+    return dueAlertsAt(lastNow.isValid() ? lastNow : QDateTime::currentDateTime());
+}
+
+QVariantList Planner::dueAlertsAt(const QDateTime& now) const
+{
+    QList<ActiveAlert> ready;
+    for (const auto& a : alerts) {
+        if (a.isDue(now))
+            ready.append(a);
+    }
+    std::stable_sort(ready.begin(), ready.end(), [](const ActiveAlert& a, const ActiveAlert& b) {
+        return std::tuple(a.targetDate, a.time) < std::tuple(b.targetDate, b.time);
+    });
+    const QDate refDay = now.isValid() ? now.date() : today;
+    QVariantList result;
+    result.reserve(ready.size());
+    for (const auto& a : ready) {
+        const qint64 days = refDay.daysTo(a.targetDate);
+        const QString lunarLabel = a.moon
+            ? (QLocale().language() == QLocale::Chinese ? moonName(lunar(a.eventDate), true)
+                                                        : tr("农历 %1").arg(moonName(lunar(a.eventDate), true)))
+            : QString();
+        const QString dayPart = days == 0
+            ? tr("今天")
+            : days > 0 ? tr("%1 天后 (%2)").arg(days).arg(a.targetDate.toString(u"MM-dd"_s))
+                       : tr("已过 %1 天 (%2)").arg(-days).arg(a.targetDate.toString(u"MM-dd"_s));
+        QStringList meta {dayPart};
+        if (!lunarLabel.isEmpty())
+            meta << lunarLabel;
+        meta << a.time.toString(u"HH:mm"_s);
+        const Event stub {a.title, a.eventDate, a.kind, a.moon};
+        result.append(QVariantMap {
+            {u"id"_s, a.id},
+            {u"title"_s, a.title},
+            {u"targetDate"_s, iso(a.targetDate)},
+            {u"kind"_s, a.kind},
+            {u"time"_s, a.time.toString(u"HH:mm"_s)},
+            {u"days"_s, days},
+            {u"milestone"_s, stub.milestone(a.targetDate)},
+            {u"lunarLabel"_s, lunarLabel},
+            {u"whenLabel"_s, meta.join(u" · "_s)},
+        });
+    }
+    return result;
+}
+
+QDateTime Planner::nextAlertWake(const QDateTime& now) const
+{
+    QDateTime earliest;
+    for (const auto& a : alerts) {
+        if (a.snoozeUntil.isValid() && a.snoozeUntil > now
+            && (!earliest.isValid() || a.snoozeUntil < earliest)) {
+            earliest = a.snoozeUntil;
+        }
+    }
+    return earliest;
 }
 } // namespace ws::calendar

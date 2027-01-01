@@ -711,5 +711,52 @@
         <source>%1 天前</source>
         <translation>%1 天前</translation>
     </message>
+    <message>
+        <source>已过 %1 天 (%2)</source>
+        <translation>已過 %1 天 (%2)</translation>
+    </message>
+</context>
+<context>
+    <name>ReminderAlert</name>
+    <message>
+        <source>日历提醒</source>
+        <translation>日曆提醒</translation>
+    </message>
+    <message>
+        <source>打开日历</source>
+        <translation>開啟日曆</translation>
+    </message>
+    <message>
+        <source>%1岁</source>
+        <translation>%1歲</translation>
+    </message>
+    <message>
+        <source>%1周年</source>
+        <translation>%1週年</translation>
+    </message>
+    <message>
+        <source>知道了</source>
+        <translation>知道了</translation>
+    </message>
+    <message>
+        <source>全部知道了</source>
+        <translation>全部知道了</translation>
+    </message>
+    <message>
+        <source>10 分钟后</source>
+        <translation>10 分鐘後</translation>
+    </message>
+    <message>
+        <source>10 分钟后再次提醒</source>
+        <translation>10 分鐘後再次提醒</translation>
+    </message>
+    <message>
+        <source>1 小时后</source>
+        <translation>1 小時後</translation>
+    </message>
+    <message>
+        <source>1 小时后再次提醒</source>
+        <translation>1 小時後再次提醒</translation>
+    </message>
 </context>
 </TS>

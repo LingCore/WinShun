@@ -753,6 +753,94 @@ private slots:
             {u"tone"_s, 0}, {u"align"_s, 1}});
         QCOMPARE(sentAlign, 1);
     }
+
+    void persistentAlertsSnoozeDismissAndEditSync()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+
+        Planner p(dir.path());
+        QSignalSpy alertsChanged(&p, &Planner::alertsChanged);
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"交房租"_s}, {u"date"_s, u"2027-02-13"_s}, {u"kind"_s, Countdown}, {u"moon"_s, false},
+                {u"lead"_s, 0}, {u"time"_s, u"09:30"_s}}));
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"妈妈生日"_s}, {u"date"_s, u"1968-02-06"_s}, {u"kind"_s, Birthday}, {u"moon"_s, true},
+                {u"lead"_s, 0}, {u"time"_s, u"09:00"_s}}));
+
+        // 1968-02-06 is lunar 1/8 -> 2027 occurrence is 2027-02-13; both fire by 09:30.
+        const QDateTime fireAt({2027, 2, 13}, {9, 30});
+        p.tick(fireAt);
+        QVERIFY(alertsChanged.size() >= 1);
+        const auto due1 = p.dueAlertsAt(fireAt);
+        QCOMPARE(due1.size(), 2);
+        QCOMPARE(due1.at(0).toMap().value(u"title"_s).toString(), u"妈妈生日"_s);
+        QCOMPARE(due1.at(0).toMap().value(u"milestone"_s).toInt(), 59);
+        QVERIFY(due1.at(0).toMap().value(u"whenLabel"_s).toString().contains(u"正月初八"_s));
+        QCOMPARE(due1.at(1).toMap().value(u"title"_s).toString(), u"交房租"_s);
+        QVERIFY(due1.at(1).toMap().value(u"whenLabel"_s).toString().contains(u"今天"_s));
+
+        // Unacknowledged alerts survive a restart without re-triggering remind().
+        {
+            Planner restarted(dir.path());
+            QSignalSpy repeated(&restarted, &Planner::remind);
+            QCOMPARE(restarted.dueAlertsAt(fireAt).size(), 2);
+            restarted.tick(fireAt);
+            QCOMPARE(repeated.size(), 0);
+            QCOMPARE(restarted.dueAlertsAt(fireAt).size(), 2);
+        }
+
+        // Snoozing 10 minutes hides due alerts, sets nextAlertWake, and survives restart.
+        p.snoozeAlertsAt(10, fireAt);
+        QCOMPARE(p.dueAlertsAt(fireAt).size(), 0);
+        QCOMPARE(p.nextAlertWake(fireAt), fireAt.addSecs(600));
+        {
+            Planner restarted(dir.path());
+            QCOMPARE(restarted.dueAlertsAt(fireAt.addSecs(599)).size(), 0);
+            QCOMPARE(restarted.nextAlertWake(fireAt), fireAt.addSecs(600));
+            restarted.tick(fireAt.addSecs(599));
+            QCOMPARE(restarted.dueAlertsAt(fireAt.addSecs(599)).size(), 0);
+            restarted.tick(fireAt.addSecs(600));
+            QCOMPARE(restarted.dueAlertsAt(fireAt.addSecs(600)).size(), 2);
+        }
+
+        // Wake in original instance and dismiss one alert individually.
+        p.tick(fireAt.addSecs(600));
+        const auto afterWake = p.dueAlertsAt(fireAt.addSecs(600));
+        QCOMPARE(afterWake.size(), 2);
+        p.dismissAlert(afterWake.first().toMap().value(u"id"_s).toString());
+        QCOMPARE(p.dueAlertsAt(fireAt.addSecs(600)).size(), 1);
+        QCOMPARE(p.dueAlertsAt(fireAt.addSecs(600)).first().toMap().value(u"title"_s).toString(), u"交房租"_s);
+
+        // Renaming the underlying event updates the active alert's title in place.
+        QVERIFY(p.save(0,
+            {{u"title"_s, u"交房租和水电"_s}, {u"date"_s, u"2027-02-13"_s}, {u"kind"_s, Countdown}, {u"moon"_s, false},
+                {u"lead"_s, 0}, {u"time"_s, u"09:30"_s}}));
+        QCOMPARE(p.dueAlertsAt(fireAt.addSecs(600)).size(), 1);
+        QCOMPARE(p.dueAlertsAt(fireAt.addSecs(600)).first().toMap().value(u"title"_s).toString(), u"交房租和水电"_s);
+
+        // Dismissing all clears alerts and omits "alerts" from calendar.json.
+        p.dismissAlertsAt(fireAt.addSecs(600));
+        QCOMPARE(p.dueAlertsAt(fireAt.addSecs(600)).size(), 0);
+        QVERIFY(!p.hasPendingAlerts());
+        {
+            QFile f(dir.filePath(u"calendar.json"_s));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QVERIFY(!f.readAll().contains("\"alerts\""));
+        }
+
+        // Deleting an event removes its active alert as well.
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"临时事项"_s}, {u"date"_s, u"2027-02-14"_s}, {u"kind"_s, Countdown}, {u"moon"_s, false},
+                {u"lead"_s, 0}, {u"time"_s, u"08:00"_s}}));
+        const QDateTime nextDay({2027, 2, 14}, {8, 0});
+        p.tick(nextDay);
+        QCOMPARE(p.dueAlertsAt(nextDay).size(), 1);
+        QVERIFY(p.remove(2));
+        QCOMPARE(p.dueAlertsAt(nextDay).size(), 0);
+    }
 };
 
 QTEST_GUILESS_MAIN(CalendarTest)
