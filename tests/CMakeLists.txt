@@ -417,12 +417,13 @@ winshun_test(tst_keycaps
 
 # The pin window's text pick (GitHub #258): the pill that says what to do
 # stays while the words are read, then fades off them. A real (Win32) pin
-# window for a few seconds.
+# window for a few seconds. Use the Windows event dispatcher on the test desktop
+# for all three native pin tests. With offscreen, closing the HWND can hang.
 winshun_test(tst_pinwindow
     # built into the capture plugin, not wscapture
     SOURCES capture/PinWindow.cpp
     LIBRARIES wscapture dwmapi gdi32 imm32 shcore user32
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
 
 # Network shares, WSL and WebDAV: their files' contents (GitHub #114).
 winshun_test(tst_remotecontent LIBRARIES wscore ws2_32)
@@ -1275,7 +1276,7 @@ winshun_test(tst_pingroups
     SOURCES capture/PinManager.cpp capture/PictureSave.cpp capture/PinWindow.cpp
     INCLUDES app core
     LIBRARIES wscapture dwmapi gdi32 imm32 shcore user32
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
 
 # The pins come back after a restart (#629, src/capture/PinKeep): the folder
 # and its list (only its own files are deleted), the files' round trip, where
@@ -1285,7 +1286,7 @@ winshun_test(tst_pinkeep
     SOURCES capture/PinManager.cpp capture/PictureSave.cpp capture/PinWindow.cpp
     INCLUDES app core
     LIBRARIES wscapture dwmapi gdi32 imm32 shcore user32
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
 
 # Save-back image writing (#427) and PDF export: format filter, atomic
 # PNG/JPEG/BMP/TIFF/PDF encoding, multi-page slicing, and read-only protection.

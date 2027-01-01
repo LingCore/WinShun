@@ -800,6 +800,9 @@ private slots:
         QCOMPARE(pin.form(), PinForm::Tile);
         QCOMPARE(pin.fullOrigin(), QPoint(140, 160));
 
+        // Exercise closing from the packed image. Each case runs in its own
+        // process, so Qt must still be alive while the PNG writer finishes.
+        QTRY_VERIFY(!pin.packed().isEmpty());
         pin.close();
         QCOMPARE(events, QStringList({u"closing"_s, u"closed"_s}));
         QCOMPARE(imageAtClosing.size(), QSize(120, 80));
@@ -911,6 +914,7 @@ private slots:
         const QPoint keptScroll = pin.scrollOffset();
         pin.collapse(PinForm::Tile);
         QCOMPARE(pin.fullScroll(), keptScroll);
+        QTRY_VERIFY(!pin.packed().isEmpty());
         pin.expand();
         QCOMPARE(pin.scrollOffset(), keptScroll);
 
