@@ -1,5 +1,5 @@
 {
-    "version": "0.99.40",
+    "version": "0.99.41",
     "description": "Win顺 (WinShun): instant file, folder and content search | 文件、文件夹与内容搜索",
     "homepage": "https://github.com/LingCore/WinShun",
     "license": "MIT",
@@ -8,8 +8,8 @@
         "For whole-disk search, turn it on in Settings > Search scope > Disks > Index method (Windows asks for administrator rights).",
         "索引服务不随 Scoop 安装；要索引整个磁盘，到 设置 > 搜索范围 > 磁盘 > 索引方式 里开启。"
     ],
-    "url": "https://github.com/LingCore/WinShun/releases/download/v0.99.40/WinShun-0.99.40-x64-portable.zip",
-    "hash": "02aa64763c013aee4bbb9ca2f762d47842691da920d5e979920b2cad16778ea3",
+    "url": "https://github.com/LingCore/WinShun/releases/download/v0.99.41/WinShun-0.99.41-x64-portable.zip",
+    "hash": "5b89909c2e67ad4e3c75a942119c68820dfa0aa3a04fb9e5a7c58a017e9d1f94",
     "extract_dir": "WinShun",
     "bin": "bin\\ws.exe",
     "shortcuts": [
