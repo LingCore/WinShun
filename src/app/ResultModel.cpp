@@ -11,6 +11,7 @@
 #include "FileIconProvider.h"
 #include "FuzzyMatch.h"
 #include "KeyChord.h"
+#include "Kana.h"
 #include "MarkPlace.h"
 #include "NameFold.h"
 #include "ThumbnailProvider.h"
@@ -144,7 +145,7 @@ elide::Ranges compiledNameMatches(const QString& name, const std::vector<Compile
     for (const CompiledHighlightTerm& c : terms) {
         const bool explicitFuzzy = useFuzzy && c.explicitFuzzy;
         const qsizetype i = placeToMark(name, c.term, ranges);
-        if (i >= 0) {
+        if (i >= 0 && (explicitFuzzy || !kana::splits(name, i + c.term.size()))) {
             qsizetype end = i + c.term.size();
             while (end < name.size() && name[end].combiningClass() != 0)
                 ++end;
@@ -185,7 +186,8 @@ elide::Ranges compiledNameMatches(const QString& name, const std::vector<Compile
 // Whether a name has a term (see compiledNameMatches).
 bool compiledNameHas(const QString& name, const CompiledHighlightTerm& c, bool rowFuzzy, std::string& utf8Name)
 {
-    if (name.contains(c.term, Qt::CaseInsensitive))
+    const auto pos = name.indexOf(c.term, 0, Qt::CaseInsensitive);
+    if (pos >= 0 && (c.explicitFuzzy || !kana::splits(name, pos + c.term.size())))
         return true;
     if (c.explicitFuzzy)
         return !fuzzy::highlightRanges(name, c.term).isEmpty();
@@ -212,6 +214,8 @@ elide::Ranges compiledFolderMatches(
         bool found = false;
         for (qsizetype i = folder.indexOf(c.term, 0, Qt::CaseInsensitive); i >= 0;
             i = folder.indexOf(c.term, i + c.term.size(), Qt::CaseInsensitive)) {
+            if (!c.explicitFuzzy && kana::splits(folder, i + c.term.size()))
+                continue;
             ranges.append({i, c.term.size()});
             found = true;
         }

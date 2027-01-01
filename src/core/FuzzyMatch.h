@@ -43,7 +43,9 @@ Slab& threadSlab() noexcept;
 
 // Fast O(n) subsequence check on UTF-8 text against an ASCII-folded UTF-8
 // pattern. Used as a cheap pre-filter before running Smith-Waterman V2.
-bool isSubsequence(std::string_view text, std::string_view foldedPattern) noexcept;
+// Automatic fallback keeps voiced syllables intact. Explicit fz: still
+// works on individual code points.
+bool isSubsequence(std::string_view text, std::string_view foldedPattern, bool wholeKana = false) noexcept;
 
 // Number of UTF-8 code points in `s` (safe on arbitrary WTF-8/UTF-8 bytes).
 std::size_t codePointCount(std::string_view s) noexcept;

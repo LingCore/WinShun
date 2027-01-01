@@ -1,6 +1,7 @@
 #include "Query.h"
 
 #include "FuzzyMatch.h"
+#include "Kana.h"
 #include "NameFold.h"
 #include "PathText.h"
 #include "TextUtil.h"
@@ -1700,6 +1701,19 @@ template <bool Padded> std::size_t find(std::string_view haystack, std::string_v
         return text::findFolded(haystack, folded);
 }
 
+// A byte hit on ｶ in ｶﾞ ends in the middle of a voiced syllable. Look for
+// a later literal before trying alternate spellings. Explicit syntax keeps
+// the usual literal comparison.
+template <bool Padded> std::size_t findPlain(std::string_view name, std::string_view term, std::string_view key)
+{
+    auto pos = find<Padded>(name, term);
+    if (!key.empty() && term.size() >= 3 && static_cast<unsigned char>(term.back()) >= 0x80) {
+        while (pos != text::npos && kana::splits(name, pos + term.size()))
+            pos = text::findFolded(name, term, pos + term.size());
+    }
+    return pos;
+}
+
 template <bool Padded> bool regexMatchesTerm(const QueryTerm& t, std::string_view name, NameMatcher::NameScan* scan = nullptr)
 {
     const QueryTerm::RegexPrefilter& pf = t.regexPrefilter;
@@ -1803,7 +1817,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
                     usedFuzzy = true;
                     nonDeferredInName = true;
                 }
-            } else if (std::size_t pos = find<Padded>(name, t.text); pos != text::npos) {
+            } else if (std::size_t pos = findPlain<Padded>(name, t.text, p.folded); pos != text::npos) {
                 int bonus = 4;
                 if (pos == 0) {
                     bonus = 30;
@@ -1835,7 +1849,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
                     ++literalNameTerms;
                     nonDeferredInName = true;
                 } else if (!span && p.autoFuzzy) {
-                    if (fuzzy::isSubsequence(name, t.text)) {
+                    if (fuzzy::isSubsequence(name, t.text, true)) {
                         if (i < 64) {
                             deferredFuzzy |= std::uint64_t {1} << i;
                         } else if (const auto matched = fuzzy::matchScore(name, t.text);
@@ -1975,7 +1989,7 @@ namespace {
 bool folderMatches(std::string_view folder, bool han, const std::string& segment, const pinyin::Matcher* pinyin,
     bool padded, std::string_view folded)
 {
-    if ((padded ? text::findFoldedPadded(folder, segment) : text::findFolded(folder, segment)) != text::npos)
+    if ((padded ? findPlain<true>(folder, segment, folded) : findPlain<false>(folder, segment, folded)) != text::npos)
         return true;
     return namefold::score(folder, segment, folded) >= 0 || (han && pinyin && pinyin->valid() && pinyin->findUtf8(folder));
 }
@@ -2224,7 +2238,7 @@ NameMatcher::NameCandidate NameMatcher::classifyName(
             if (m_quickDecides)
                 return NameCandidate::FuzzyOnly;
         } else {
-            const bool normal = text::findFoldedPadded(name, p.term.text) != text::npos
+            const bool normal = findPlain<true>(name, p.term.text, p.folded) != text::npos
                 || namefold::score(name, p.term.text, p.folded) >= 0
                 || (han && p.pinyin.valid() && p.pinyin.findUtf8(name))
                 || (p.initials && programInitials(name, fileExtLength, p.term.text));
@@ -2232,7 +2246,7 @@ NameMatcher::NameCandidate NameMatcher::classifyName(
                 if (m_quickDecides)
                     return NameCandidate::Normal;
             } else {
-                if (!p.autoFuzzy || !fuzzy::isSubsequence(name, p.term.text))
+                if (!p.autoFuzzy || !fuzzy::isSubsequence(name, p.term.text, true))
                     return NameCandidate::None;
                 const auto matched = fuzzy::matchScore(name, p.term.text);
                 if (!matched || !fuzzy::passesAutoThreshold(*matched, p.patternChars))
@@ -2251,7 +2265,7 @@ NameMatcher::NameCandidate NameMatcher::classifyName(
         // Multi-term plain query ("report 2025"): skip full score() work; any
         // positive term present in the name suffices for Pass 1.
         for (const Positive& p : m_positive) {
-            if (text::findFoldedPadded(name, p.term.text) != text::npos
+            if (findPlain<true>(name, p.term.text, p.folded) != text::npos
                 || namefold::score(name, p.term.text, p.folded) >= 0
                 || (han && p.pinyin.valid() && p.pinyin.findUtf8(name))
                 || (p.initials && programInitials(name, fileExtLength, p.term.text)))
@@ -2301,7 +2315,7 @@ NameMatcher::PreScoredName NameMatcher::preScoreName(
     const std::size_t fileStem
         = fileExtLength > 0 && name.size() > fileExtLength + 1 ? name.size() - fileExtLength - 1 : name.size();
 
-    if (std::size_t pos = text::findFoldedPadded(name, t); pos != text::npos) {
+    if (std::size_t pos = findPlain<true>(name, t, p.folded); pos != text::npos) {
         int base = 4;
         if (pos == 0) {
             base = 30;
@@ -2409,6 +2423,8 @@ NameMatcher::LiteralFastPath NameMatcher::literalFastPath() const
     LiteralFastPath out;
     const auto addPlain = [&](const Positive& p) {
         out.terms.push_back({p.term.text, p.pinyin.valid() ? &p.pinyin : nullptr, p.initials, p.folded == p.term.text});
+        if (kana::canTakeMark(p.folded))
+            out.decides = false; // check for a following voicing mark in the original name
         if (!p.folded.empty() && p.folded != p.term.text) {
             out.terms.push_back({p.folded, nullptr, false, true});
             if (namefold::hasCircle(p.term.text))
@@ -2548,6 +2564,8 @@ bool NameMatcher::canNarrowFrom(const CacheSignature& cached) const noexcept
     const Positive& p = m_positive[static_cast<std::size_t>(m_quick)];
     if (p.term.text.size() <= cached.termText.size() || !p.term.text.starts_with(cached.termText))
         return false;
+    if (!p.folded.empty() && kana::splits(p.term.text, cached.termText.size()))
+        return false; // typing ﾞ after ｶ introduces ガ, absent from the earlier results
     if (p.pinyin.valid() && (!cached.hasPinyin || cached.hasSyllableMarks || p.pinyin.hasSyllableMarks()))
         return false;
     if (p.initials && !cached.hasInitials)

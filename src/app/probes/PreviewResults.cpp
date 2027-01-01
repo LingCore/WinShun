@@ -3106,10 +3106,17 @@ int runResults(const QStringList& args)
     SearchResults rows;
     const bool latin = args.contains(u"--latin-names"_s);
     const bool numbered = args.contains(u"--numbered-names"_s);
+    const bool kanaNames = args.contains(u"--kana-names"_s);
+    const bool namePreview = latin || numbered || kanaNames;
     QStringList names;
     QStringList highlights;
     QString parent;
-    if (numbered) {
+    if (kanaNames) {
+        names = {u"がいど"_s, u"ガイド"_s, u"ｶﾞｲﾄﾞ"_s, u"か\u3099いと\u3099"_s, u"旅ガイド"_s,
+            u"東京がいど"_s, u"旅行ｶﾞｲﾄﾞ"_s, u"ガイドブック"_s};
+        highlights = {u"がいど"_s};
+        parent = u"F:\\旅行\\日本\\"_s;
+    } else if (numbered) {
         names = {u"第10章"_s, u"第⑩章"_s, u"第１０章"_s, u"❿ Notes"_s, u"➉ Design"_s, u"⓾ Stage"_s,
             u"Step ➓"_s, u"附录"_s};
         highlights = {u"10"_s};
@@ -3179,7 +3186,7 @@ int runResults(const QStringList& args)
     )"_s.arg(baseline.isEmpty() ? QString() : u"import \"%1\" as Baseline"_s.arg(QUrl::fromLocalFile(baseline).toString()),
              baseline.isEmpty() ? QString() : u"Baseline."_s,
              baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString(),
-             latin || numbered ? highlights.join(u' ') : u"文件夹 · 可读性预览"_s);
+             namePreview ? highlights.join(u' ') : u"文件夹 · 可读性预览"_s);
     QQmlComponent component(&engine);
     component.setData(qml.toUtf8(), QUrl(u"qrc:/results-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
@@ -3187,7 +3194,7 @@ int runResults(const QStringList& args)
         say(component.errorString());
         return 3;
     }
-    if (latin || numbered) {
+    if (namePreview) {
         window->setWidth(valueAfter(args, u"--width", u"640"_s).toInt());
         window->setProperty("folderMode", window->width() < 640); // below the launcher's minimum, use the folder box
     }
@@ -3228,7 +3235,16 @@ int runResults(const QStringList& args)
             saved = false;
         }
     }
-    if (!baseline.isEmpty() || picked || latin || numbered)
+    if (kanaNames) {
+        for (int i = 0; i < 4; ++i) {
+            const auto span = results.data(results.index(i), ResultModel::NameMatchesRole).toList();
+            if (span.size() != 2 || span[0].toInt() != 0 || span[1].toInt() != names[i].size()) {
+                qWarning("preview: incomplete kana highlight in row %d", i);
+                saved = false;
+            }
+        }
+    }
+    if (!baseline.isEmpty() || picked || namePreview)
         return finish(window, saved);
     hints->setProperty("mode", u"held"_s);
     pump(100);

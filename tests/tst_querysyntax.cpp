@@ -62,6 +62,24 @@ private slots:
         QTest::newRow("no-subscript") << u"h2o"_s << u"H₂O.txt"_s << false;
         QTest::newRow("no-width-syntax") << u"！test"_s << u"test.txt"_s << false;
         QTest::newRow("no-mark-stripping-in-kana") << u"かき"_s << u"か\u3099き.pdf"_s << false;
+        QTest::newRow("kana-hiragana") << u"さくら"_s << u"サクラ写真.jpg"_s << true;
+        QTest::newRow("kana-katakana") << u"サクラ"_s << u"さくら写真.jpg"_s << true;
+        QTest::newRow("kana-mixed") << u"東京ノート"_s << u"東京のーと.pdf"_s << true;
+        QTest::newRow("kana-halfwidth") << u"がっこう"_s << u"ｶﾞｯｺｳ.pdf"_s << true;
+        QTest::newRow("kana-halfwidth-reverse") << u"ﾊﾟｰﾃｨｰ"_s << u"ぱーてぃー.txt"_s << true;
+        QTest::newRow("kana-composed") << u"ガイド"_s << u"か\u3099いと\u3099.txt"_s << true;
+        QTest::newRow("kana-decomposed") << u"う\u3099ぁ"_s << u"ヴァイオリン.txt"_s << true;
+        QTest::newRow("kana-small") << u"つ"_s << u"ッ.txt"_s << false;
+        QTest::newRow("kana-voiced") << u"か"_s << u"ガ.txt"_s << false;
+        QTest::newRow("kana-retain-mark") << u"か"_s << u"か\u3099.txt"_s << false;
+        QTest::newRow("kana-retain-half-mark") << u"ｶ"_s << u"ｶﾞ.txt"_s << false;
+        QTest::newRow("kana-semi-voiced") << u"ば"_s << u"ﾊﾟ.txt"_s << false;
+        QTest::newRow("kana-long-vowel") << u"こひ"_s << u"コーヒー.txt"_s << false;
+        QTest::newRow("kana-quoted") << u"\"かたかな\""_s << u"カタカナ.txt"_s << false;
+        QTest::newRow("kana-exclusion") << u"txt !さくら"_s << u"サクラ.txt"_s << true;
+        QTest::newRow("kana-parent") << u"がぞう\\春"_s << u"ｶﾞｿﾞｳ\\春.jpg"_s << true;
+        QTest::newRow("kana-no-romaji") << u"sakura"_s << u"サクラ.txt"_s << false;
+        QTest::newRow("kana-no-kanji") << u"さくら"_s << u"桜.jpg"_s << false;
         QTest::newRow("no-script-swap") << u"abc"_s << u"аbc.txt"_s << false; // Cyrillic а
         QTest::newRow("suffix-negated-cyrillic") << u"!отчёт$"_s << u"ИТОГОВЫЙ ОТЧЁТ"_s << false;
         QTest::newRow("no-pinyin-anchor") << u"^baogao"_s << u"报告.md"_s << false;
@@ -339,6 +357,66 @@ private slots:
         }
     }
 
+    void kanaInIndexAndApps()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        const auto original = index.add(root, "がいど.pdf", 0);
+        index.add(root, "ガイド.pdf", 0);
+        index.add(root, "ｶﾞｲﾄﾞ.pdf", 0);
+        index.add(root, "か\u3099いと\u3099.pdf", 0);
+        index.add(root, "かいど.pdf", 0);
+        WorkerPool pool(2);
+        const auto lock = index.readLock();
+        const auto search = [&](const QString& text) {
+            return searchNames(index, NameMatcher(parseQuery(text)), {.limit = 20}, pool, {});
+        };
+        QCOMPARE(search(u"か"_s).totalMatches, 1u);
+        QCOMPARE(search(u"か\u3099"_s).totalMatches, 4u);
+        QCOMPARE(search(u"ｶ"_s).totalMatches, 1u);
+        QCOMPARE(search(u"ｶﾞ"_s).totalMatches, 4u);
+        const auto hits = search(u"がいど"_s);
+        QCOMPARE(hits.totalMatches, 4u);
+        QCOMPARE(hits.hits.front().id, original);
+        QCOMPARE(search(u"\"がいど\""_s).totalMatches, 1u);
+        QCOMPARE(search(u"ガイド ext:pdf"_s).totalMatches, 4u);
+        QCOMPARE(search(u"がいど !ガイド"_s).totalMatches, 3u);
+
+        AppInfo app;
+        app.name = u"ｶﾞｲﾄﾞ"_s;
+        app.id = u"test.guide"_s;
+        app.target = u"T:\\guide.exe"_s;
+        app.prepare();
+        const auto query = parseQuery(u"がいど"_s);
+        QCOMPARE(searchApps({app}, query, NameMatcher(query), {}).size(), 1u);
+    }
+
+    void kanaVoicing()
+    {
+        // Cross-check the half-width spelling table and its legal sound marks
+        // against Qt on individual syllables, never normalize a whole path.
+        for (char16_t base = u'ｦ'; base <= u'ﾝ'; ++base) {
+            for (char16_t sound : {char16_t {}, u'ﾞ', u'ﾟ'}) {
+                QString half {QChar(base)};
+                if (sound)
+                    half += QChar(sound);
+                const auto full = half.normalized(QString::NormalizationForm_KC);
+                if (full.size() != 1)
+                    continue;
+                QCOMPARE(namefold::queryKey(half.toStdString()), full.toStdString());
+                const auto span = namefold::span(half, full);
+                QVERIFY(span && span->first == 0 && span->second == half.size());
+            }
+        }
+        // The automatic fallback must not undo the syllable boundary check.
+        const NameMatcher autoMatch(parseQuery(u"ｶｲﾄ"_s), true);
+        QVERIFY(autoMatch.matchName("ｶﾞｲﾄﾞ") < 0);
+        QVERIFY(autoMatch.matchName("ｶｲﾄﾞ") < 0);
+        QVERIFY(autoMatch.matchName("ｶｲﾄ") >= 0);
+        QVERIFY(NameMatcher(parseQuery(u"かいと"_s), true).matchName("かいと\u3099") < 0);
+        QVERIFY(NameMatcher(parseQuery(u"fz:ｶｲﾄ"_s)).matchName("ｶﾞｲﾄﾞ") >= 0);
+    }
+
     void spellingHighlightOffsets()
     {
         const auto check = [](QStringView name, QStringView term, QStringView marked) {
@@ -358,6 +436,10 @@ private slots:
         check(u"⑩、①", u"1", u"①");
         check(u"2021 - 1", u"①", u"1");
         check(u"①②③", u"❷", u"②");
+        check(u"🗾 ｶﾞｲﾄﾞ.pdf", u"がいど", u"ｶﾞｲﾄﾞ");
+        check(u"東京 は\u309aん", u"パン", u"は\u309aん");
+        check(u"ｶﾞとカ", u"か", u"カ");
+        check(u"ガイド", u"ｶﾞｲﾄﾞ", u"ガイド");
     }
 
     void invalidQueries()

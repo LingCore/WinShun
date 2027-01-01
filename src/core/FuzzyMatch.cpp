@@ -6,6 +6,7 @@
 
 #include "FuzzyMatch.h"
 
+#include "Kana.h"
 #include "TextUtil.h"
 #include "Wtf8.h"
 
@@ -493,7 +494,7 @@ Slab& threadSlab() noexcept
     return slab;
 }
 
-bool isSubsequence(std::string_view text, std::string_view foldedPattern) noexcept
+bool isSubsequence(std::string_view text, std::string_view foldedPattern, bool wholeKana) noexcept
 {
     if (foldedPattern.empty())
         return true;
@@ -516,6 +517,18 @@ bool isSubsequence(std::string_view text, std::string_view foldedPattern) noexce
     char32_t want = foldCodePoint(nextCodePoint(foldedPattern, pi));
     for (std::size_t ti = 0; ti < text.size();) {
         if (foldCodePoint(nextCodePoint(text, ti)) == want) {
+            // A skipped dakuten must not turn ｶﾞ into ｶ (or ﾊﾟ into ﾊ).
+            if (wholeKana && want <= 0xffff && kana::isKana(static_cast<char16_t>(want))) {
+                const bool pair = kana::splits(text, ti);
+                if (pair != kana::splits(foldedPattern, pi))
+                    continue;
+                if (pair) {
+                    if (text.substr(ti, 3) != foldedPattern.substr(pi, 3))
+                        continue;
+                    ti += 3;
+                    pi += 3;
+                }
+            }
             if (pi >= foldedPattern.size())
                 return true;
             want = foldCodePoint(nextCodePoint(foldedPattern, pi));

@@ -1,5 +1,6 @@
 #include "NameFold.h"
 
+#include "Kana.h"
 #include "TextUtil.h"
 #include "Wtf8.h"
 
@@ -82,6 +83,7 @@ QString fold(QStringView text, std::vector<qsizetype>* offsets = nullptr)
     out.reserve(text.size());
     bool afterLatin = false;
     for (qsizetype i = 0; i < text.size(); ++i) {
+        const auto start = i;
         QChar c = text[i];
         if (afterLatin && c >= u'\u0300' && c <= u'\u036f' && c.combiningClass() != 0)
             continue;
@@ -89,6 +91,12 @@ QString fold(QStringView text, std::vector<qsizetype>* offsets = nullptr)
             c = QChar(static_cast<char16_t>(c.unicode() - 0xfee0));
         if (c >= u'A' && c <= u'Z')
             c = c.toLower();
+        if (kana::isKana(c.unicode())) {
+            const auto joined = i + 1 < text.size() ? kana::joined(c.unicode(), text[i + 1].unicode()) : char16_t {};
+            c = QChar(joined ? joined : kana::katakana(c.unicode()));
+            if (joined)
+                ++i;
+        }
         const QStringView mapped = spelling(c);
         afterLatin = !mapped.isEmpty() || (c >= u'a' && c <= u'z');
         if (const int n = circled(c); n >= 0) {
@@ -100,7 +108,7 @@ QString fold(QStringView text, std::vector<qsizetype>* offsets = nullptr)
         else
             out.append(mapped);
         if (offsets)
-            offsets->resize(static_cast<std::size_t>(out.size()), i);
+            offsets->resize(static_cast<std::size_t>(out.size()), start);
     }
     if (offsets)
         offsets->push_back(text.size());
@@ -115,11 +123,13 @@ bool mayChange(std::string_view name) noexcept
         const auto b = static_cast<unsigned char>(name[i + 1]);
         if (circleBlock(a, b))
             return true;
+        if (a == 0xe3 && b >= 0x81 && b <= 0x83)
+            return true; // hiragana and katakana
         if ((a >= 0xc3 && a <= 0xc9) || a == 0xcc || a == 0xcd || (a == 0xe1 && b >= 0xb8 && b <= 0xbb))
             return true;
         // Presentation ligatures and full-width alphanumerics. The exact
         // check below keeps full-width punctuation out of the table.
-        if (a == 0xef && (b == 0xac || b == 0xbc || b == 0xbd))
+        if (a == 0xef && (b == 0xac || b == 0xbc || b == 0xbd || b == 0xbe))
             return true;
     }
     return false;
@@ -196,7 +206,7 @@ std::optional<std::pair<qsizetype, qsizetype>> span(QStringView name, QStringVie
 {
     const auto variant = [](QChar c) {
         return (c >= u'À' && c <= u'\u036f') || (c >= u'\u1e00' && c <= u'\u1eff')
-            || (c >= u'\ufb00' && c <= u'\ufb06') || (c >= u'０' && c <= u'ｚ') || circled(c) >= 0;
+            || (c >= u'\ufb00' && c <= u'\ufb06') || (c >= u'０' && c <= u'ｚ') || circled(c) >= 0 || kana::isKana(c.unicode());
     };
     if (term.isEmpty() || (std::ranges::none_of(name, variant) && std::ranges::none_of(term, variant)))
         return std::nullopt;
