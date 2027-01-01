@@ -1121,9 +1121,10 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
                         break;
                     const auto key = std::string_view(variants.keys).substr(start, end - start);
                     start = end;
-                    if (key.find(term.text) == std::string_view::npos || matches.contains(nid))
+                    const auto pos = key.find(term.text);
+                    if (pos == std::string_view::npos || matches.contains(nid))
                         continue;
-                    if (litPath.decides) {
+                    if (litPath.decides && !namefold::insideNumber(key, pos) && !namefold::insideNumber(key, pos + term.text.size())) {
                         if (!matches.append(nid))
                             break;
                         continue;

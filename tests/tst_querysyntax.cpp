@@ -48,6 +48,18 @@ private slots:
         QTest::newRow("negative-accent") << u"pdf !cafe"_s << u"Café.pdf"_s << true;
         QTest::newRow("glob-accent") << u"cafe*"_s << u"Café.pdf"_s << false;
         QTest::newRow("no-compat-symbols") << u"x2"_s << u"x².txt"_s << false;
+        QTest::newRow("circled-one") << u"步骤1"_s << u"步骤①.pdf"_s << true;
+        QTest::newRow("circled-reverse") << u"第㉑章"_s << u"第２１章.pdf"_s << true;
+        QTest::newRow("circled-mixed") << u"cafe10"_s << u"Café⑩.txt"_s << true;
+        QTest::newRow("circled-parent") << u"步骤10\\图纸"_s << u"步骤⑩\\图纸.txt"_s << true;
+        QTest::newRow("circled-quoted") << u"\"步骤1\""_s << u"步骤①.txt"_s << false;
+        QTest::newRow("circled-not-tens") << u"第1"_s << u"第⑩章.pdf"_s << false;
+        QTest::newRow("circled-not-units") << u"1章"_s << u"㉑章.pdf"_s << false;
+        QTest::newRow("circled-not-year") << u"①"_s << u"2021.pdf"_s << false;
+        QTest::newRow("circled-neighbors") << u"❷"_s << u"步骤①②③.pdf"_s << true;
+        QTest::newRow("ordinary-still-substring") << u"1"_s << u"2021.pdf"_s << true;
+        QTest::newRow("no-circled-letters") << u"abc"_s << u"ⓐbc.txt"_s << false;
+        QTest::newRow("no-subscript") << u"h2o"_s << u"H₂O.txt"_s << false;
         QTest::newRow("no-width-syntax") << u"！test"_s << u"test.txt"_s << false;
         QTest::newRow("no-mark-stripping-in-kana") << u"かき"_s << u"か\u3099き.pdf"_s << false;
         QTest::newRow("no-script-swap") << u"abc"_s << u"аbc.txt"_s << false; // Cyrillic а
@@ -267,7 +279,67 @@ private slots:
         QCOMPARE(searchApps({app}, query, NameMatcher(query), {}).size(), 1u);
     }
 
-    void latinHighlightOffsets()
+    void circledNumbers()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        const auto plain = index.add(root, "步骤10.pdf", 0);
+        const auto circled = index.add(root, "步骤⑩.pdf", 0);
+        index.add(root, "步骤①.pdf", 0);
+        index.add(root, "步骤㉑.pdf", 0);
+        WorkerPool pool(2);
+        const auto lock = index.readLock();
+        const auto search = [&](const QString& text) {
+            return searchNames(index, NameMatcher(parseQuery(text)), {.limit = 20}, pool, {});
+        };
+        // Typing a second digit can introduce a new hit absent from the prefix cache.
+        QCOMPARE(search(u"步骤1"_s).totalMatches, 2u);
+        const auto ten = search(u"步骤10"_s);
+        QCOMPARE(ten.totalMatches, 2u);
+        QCOMPARE(ten.hits.front().id, plain);
+        const auto reverse = search(u"步骤⑩"_s);
+        QCOMPARE(reverse.totalMatches, 2u);
+        QCOMPARE(reverse.hits.front().id, circled);
+        QCOMPARE(search(u"步骤①"_s).totalMatches, 1u);
+        QCOMPARE(search(u"1"_s).totalMatches, 2u);
+        QCOMPARE(search(u"10"_s).totalMatches, 2u);
+        QCOMPARE(search(u"\"步骤10\""_s).totalMatches, 1u);
+        QCOMPARE(search(u"步骤10 !⑩"_s).totalMatches, 1u);
+        QCOMPARE(search(u"步骤１"_s).totalMatches, 2u);
+        QCOMPARE(search(u"步骤１０"_s).totalMatches, 2u);
+
+        AppInfo app;
+        app.name = u"绘图助手⑩"_s;
+        app.id = u"test.drawing"_s;
+        app.target = u"T:\\drawing.exe"_s;
+        app.prepare();
+        const auto query = parseQuery(u"绘图助手10"_s);
+        QCOMPARE(searchApps({app}, query, NameMatcher(query), {}).size(), 1u);
+    }
+
+    void circledNumberSpellings()
+    {
+        const QString symbols = u"⓪①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳㉑㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟㊱㊲㊳㊴㊵㊶㊷㊸㊹㊺㊻㊼㊽㊾㊿"_s;
+        const auto check = [](QChar c, int number) {
+            const QString plain = u"第%1章"_s.arg(number);
+            const QString circled = u"第%1章"_s.arg(c);
+            QVERIFY2(NameMatcher(parseQuery(plain)).matchName(circled.toStdString()) >= 0, qPrintable(circled));
+            QVERIFY2(NameMatcher(parseQuery(circled)).matchName(plain.toStdString()) >= 0, qPrintable(plain));
+            const auto span = namefold::span(circled, QString::number(number));
+            QVERIFY(span && span->first == 1 && span->second == 1);
+        };
+        QCOMPARE(symbols.size(), 51);
+        for (int i = 0; i < symbols.size(); ++i)
+            check(symbols[i], i);
+        check(u'⓿', 0);
+        for (int i = 0; i < 10; ++i) {
+            for (char16_t first : {u'❶', u'➀', u'➊', u'⓵'})
+                check(QChar(static_cast<char16_t>(first + i)), i + 1);
+            check(QChar(static_cast<char16_t>(u'⓫' + i)), i + 11);
+        }
+    }
+
+    void spellingHighlightOffsets()
     {
         const auto check = [](QStringView name, QStringView term, QStringView marked) {
             const auto span = namefold::span(name, term);
@@ -281,6 +353,11 @@ private slots:
         check(u"Œuvre.txt", u"oe", u"Œ");
         check(u"Oﬃce.txt", u"ffi", u"ﬃ");
         check(u"Strasse.pdf", u"straße", u"Strasse");
+        check(u"🗂 第㉑章.pdf", u"21", u"㉑");
+        check(u"第２１章.pdf", u"㉑", u"２１");
+        check(u"⑩、①", u"1", u"①");
+        check(u"2021 - 1", u"①", u"1");
+        check(u"①②③", u"❷", u"②");
     }
 
     void invalidQueries()

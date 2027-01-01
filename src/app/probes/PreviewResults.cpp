@@ -3105,21 +3105,35 @@ int runResults(const QStringList& args)
     engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
     SearchResults rows;
     const bool latin = args.contains(u"--latin-names"_s);
-    const QStringList names = latin
-        ? QStringList {u"Cafe Strasse"_s, u"Café Straße"_s, u"Cafe\u0301 Straße"_s, u"Ｃａｆｅ Ｓｔｒａｓｓｅ"_s,
-              u"CAFÉ STRAẞE"_s, u"Straße · Café"_s, u"Berlin – Café Hauptstraße"_s, u"Café Müller"_s}
-        : QStringList {u"设计"_s, u"图纸"_s, u"照片"_s, u"合同"_s, u"资料"_s, u"归档"_s, u"参考"_s, u"备份"_s};
+    const bool numbered = args.contains(u"--numbered-names"_s);
+    QStringList names;
+    QStringList highlights;
+    QString parent;
+    if (numbered) {
+        names = {u"第10章"_s, u"第⑩章"_s, u"第１０章"_s, u"❿ Notes"_s, u"➉ Design"_s, u"⓾ Stage"_s,
+            u"Step ➓"_s, u"附录"_s};
+        highlights = {u"10"_s};
+        parent = u"F:\\Notes\\第⑩章\\"_s;
+    } else if (latin) {
+        names = {u"Cafe Strasse"_s, u"Café Straße"_s, u"Cafe\u0301 Straße"_s, u"Ｃａｆｅ Ｓｔｒａｓｓｅ"_s,
+            u"CAFÉ STRAẞE"_s, u"Straße · Café"_s, u"Berlin – Café Hauptstraße"_s, u"Café Müller"_s};
+        highlights = {u"cafe"_s, u"strasse"_s};
+        parent = u"F:\\Berlin\\Gartenstraße\\"_s;
+    } else {
+        names = {u"设计"_s, u"图纸"_s, u"照片"_s, u"合同"_s, u"资料"_s, u"归档"_s, u"参考"_s, u"备份"_s};
+        highlights = {u"项目资料"_s};
+        parent = u"F:\\项目资料\\2026\\客户项目\\工程设计与交付文档\\机械设备\\最终确认版本\\"_s;
+    }
     for (const QString& name : names) {
         SearchResult row;
         row.name = name;
-        row.path = (latin ? u"F:\\Berlin\\Gartenstraße\\"_s
-                          : u"F:\\项目资料\\2026\\客户项目\\工程设计与交付文档\\机械设备\\最终确认版本\\"_s) + name;
+        row.path = parent + name;
         row.isDir = true;
         row.recent = true;
         row.modified = static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch() - 86400);
         rows.push_back(row);
     }
-    results.assign(std::move(rows), latin ? QStringList {u"cafe"_s, u"strasse"_s} : QStringList {u"项目资料"_s});
+    results.assign(std::move(rows), highlights);
     engine.rootContext()->setContextProperty(u"previewResults"_s, &results);
     QString qml = uR"(
         import QtQuick
@@ -3165,7 +3179,7 @@ int runResults(const QStringList& args)
     )"_s.arg(baseline.isEmpty() ? QString() : u"import \"%1\" as Baseline"_s.arg(QUrl::fromLocalFile(baseline).toString()),
              baseline.isEmpty() ? QString() : u"Baseline."_s,
              baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString(),
-             latin ? u"cafe strasse"_s : u"文件夹 · 可读性预览"_s);
+             latin || numbered ? highlights.join(u' ') : u"文件夹 · 可读性预览"_s);
     QQmlComponent component(&engine);
     component.setData(qml.toUtf8(), QUrl(u"qrc:/results-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
@@ -3173,7 +3187,7 @@ int runResults(const QStringList& args)
         say(component.errorString());
         return 3;
     }
-    if (latin) {
+    if (latin || numbered) {
         window->setWidth(valueAfter(args, u"--width", u"640"_s).toInt());
         window->setProperty("folderMode", window->width() < 640); // below the launcher's minimum, use the folder box
     }
@@ -3204,7 +3218,7 @@ int runResults(const QStringList& args)
     }
     pump(150);
     grab(u"always"_s);
-    if (!baseline.isEmpty() || picked || latin)
+    if (!baseline.isEmpty() || picked || latin || numbered)
         return finish(window, saved);
     hints->setProperty("mode", u"held"_s);
     pump(100);

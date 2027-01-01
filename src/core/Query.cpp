@@ -2409,8 +2409,11 @@ NameMatcher::LiteralFastPath NameMatcher::literalFastPath() const
     LiteralFastPath out;
     const auto addPlain = [&](const Positive& p) {
         out.terms.push_back({p.term.text, p.pinyin.valid() ? &p.pinyin : nullptr, p.initials, p.folded == p.term.text});
-        if (!p.folded.empty() && p.folded != p.term.text)
+        if (!p.folded.empty() && p.folded != p.term.text) {
             out.terms.push_back({p.folded, nullptr, false, true});
+            if (namefold::hasCircle(p.term.text))
+                out.decides = false; // e.g. ① must not pick up the 1 in 2021
+        }
     };
     if (m_invalid || !m_alternatives.empty() || m_hasFuzzy || m_positive.empty())
         return out;
@@ -2525,7 +2528,8 @@ NameMatcher::CacheSignature NameMatcher::cacheSignature() const
 
     if (!m_hasFuzzy && m_quick == 0 && m_quickDecides) {
         const Positive& p = m_positive[0];
-        sig.singleSimpleTerm = true;
+        // "第1" does not include 第⑩章, but extending it to "第10" does.
+        sig.singleSimpleTerm = p.folded.empty() || p.folded.back() < '1' || p.folded.back() > '5';
         sig.termText = p.term.text;
         sig.hasPinyin = p.pinyin.valid();
         sig.hasInitials = p.initials;

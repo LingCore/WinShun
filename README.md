@@ -149,6 +149,7 @@
 | `报告 2024` | 名字里同时有“报告”和“2024”，顺序不限 |
 | `ndbg`、`niandubaogao` | 拼音首字母、全拼。多音字也能搜，如 `yh` 找到“年度银行账单明细” |
 | `cafe`、`strasse`、`abc3` | 找到 `Café`、`Straße`、`ＡＢＣ３`，反过来也行。加引号可保留拼写区别 |
+| `步骤1`、`步骤10` | 分别找到 `步骤①`、`步骤⑩`。圈号按完整数字匹配，搜 `1` 不会把 `⑩` 算进去 |
 | `"年度 报告"` | 引号里的当成一个整体 |
 | `!草稿` | 不要名字里有“草稿”的 |
 | `.pdf`、`.tar.gz` | 按“最匹配”排序时，优先列出以该后缀结尾的文件 |
@@ -469,6 +470,7 @@ All keys: [docs/features.en.md](docs/features.en.md#keys).
 | `report 2024` | Names with both words, in any order |
 | `ndbg`, `niandubaogao` | Pinyin initials or full pinyin. Alternate readings work too, so `yh` finds 年度银行账单明细 |
 | `cafe`, `strasse`, `abc3` | Find `Café`, `Straße`, and `ＡＢＣ３` in either direction. Use quotes to keep spellings distinct |
+| `Step1`, `Step10` | Find `Step①` and `Step⑩` respectively. A circled number matches as a unit, so `1` skips `⑩` |
 | `"annual report"` | The exact phrase |
 | `!draft` | Leaves out names with “draft” |
 | `.pdf`, `.tar.gz` | Best match lists files ending in the typed suffix first |

@@ -16,6 +16,15 @@ namespace ws::namefold {
 std::string alternate(std::string_view name);
 std::string queryKey(std::string_view foldedLiteral);
 
+// Both the byte scan and the UTF-16 highlighter use folded ASCII digits.
+template <class Text> constexpr bool insideNumber(const Text& text, std::size_t at) noexcept
+{
+    const auto digit = [](auto c) { return c >= u'0' && c <= u'9'; };
+    return at > 0 && at < static_cast<std::size_t>(text.size()) && digit(text[at - 1]) && digit(text[at]);
+}
+
+bool hasCircle(std::string_view text) noexcept;
+
 // Called after the literal search missed. An empty key disables the fallback.
 int score(std::string_view name, std::string_view literal, std::string_view folded);
 
