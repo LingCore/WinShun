@@ -3,6 +3,7 @@
 #include "UnderFolder.h"
 
 #include "FolderSize.h"
+#include "NameFold.h"
 #include "Pinyin.h"
 #include "TextUtil.h"
 
@@ -389,6 +390,7 @@ std::shared_ptr<const SearchAccel> buildSearchAccel(const FileIndex& index, Work
         return accel;
 
     accel->nameOffsets.resize(totalNames);
+    accel->variantNames.resize(chunks);
     accel->blockFirstName.assign(chunks * SearchAccel::kBlocksPerChunk, SearchAccel::kNoName);
 
     // Pass 1B: fill nameOffsets and blockFirstName. Pinyin masks, program
@@ -408,6 +410,11 @@ std::shared_ptr<const SearchAccel> buildSearchAccel(const FileIndex& index, Work
                 blocks[nextBlock++] = prevNid;
             const std::string_view nm = FileIndex::storedNameView(base + at);
             accel->nameOffsets[nid] = chunkBase + static_cast<std::uint32_t>(at);
+            if (const auto folded = namefold::alternate(nm); !folded.empty()) {
+                auto& variants = accel->variantNames[c];
+                variants.keys.append(folded);
+                variants.entries.push_back({nid, static_cast<std::uint32_t>(variants.keys.size())});
+            }
             prevNid = nid++;
             at = static_cast<std::size_t>(nm.data() + nm.size() - base);
         }
@@ -1102,6 +1109,32 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
                 ChunkScanCtx ctx {accel.get(), &matcher, scan, base, c, term.text.size(), litPath.decides,
                     SearchAccel::kNoName, matches};
                 text::scanFoldedPaddedChunk(base, used, term.text, onHit, &ctx);
+                // The original byte scan misses e.g. Straße for "strasse".
+                // Count each name once across spellings and search terms.
+                const auto& variants = accel->variantNames[c];
+                if (!term.variant || variants.entries.empty())
+                    continue;
+                matches.nextSource();
+                std::size_t start = 0;
+                for (const auto [nid, end] : variants.entries) {
+                    if (budget.isExceeded())
+                        break;
+                    const auto key = std::string_view(variants.keys).substr(start, end - start);
+                    start = end;
+                    if (key.find(term.text) == std::string_view::npos || matches.contains(nid))
+                        continue;
+                    if (litPath.decides) {
+                        if (!matches.append(nid))
+                            break;
+                        continue;
+                    }
+                    std::size_t extLen = 0;
+                    bool han = false;
+                    const auto nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
+                    const auto kind = matcher.classifyName(nm, extLen, han, &scan);
+                    if (kind != NameMatcher::NameCandidate::None && !matches.append(packId(nid, kind)))
+                        break;
+                }
             }
             matches.finish();
         });

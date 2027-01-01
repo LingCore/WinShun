@@ -3104,16 +3104,22 @@ int runResults(const QStringList& args)
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access
     engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
     SearchResults rows;
-    for (const QString& name : {u"设计"_s, u"图纸"_s, u"照片"_s, u"合同"_s, u"资料"_s, u"归档"_s, u"参考"_s, u"备份"_s}) {
+    const bool latin = args.contains(u"--latin-names"_s);
+    const QStringList names = latin
+        ? QStringList {u"Cafe Strasse"_s, u"Café Straße"_s, u"Cafe\u0301 Straße"_s, u"Ｃａｆｅ Ｓｔｒａｓｓｅ"_s,
+              u"CAFÉ STRAẞE"_s, u"Straße · Café"_s, u"Berlin – Café Hauptstraße"_s, u"Café Müller"_s}
+        : QStringList {u"设计"_s, u"图纸"_s, u"照片"_s, u"合同"_s, u"资料"_s, u"归档"_s, u"参考"_s, u"备份"_s};
+    for (const QString& name : names) {
         SearchResult row;
         row.name = name;
-        row.path = u"F:\\项目资料\\2026\\客户项目\\工程设计与交付文档\\机械设备\\最终确认版本\\"_s + name;
+        row.path = (latin ? u"F:\\Berlin\\Gartenstraße\\"_s
+                          : u"F:\\项目资料\\2026\\客户项目\\工程设计与交付文档\\机械设备\\最终确认版本\\"_s) + name;
         row.isDir = true;
         row.recent = true;
         row.modified = static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch() - 86400);
         rows.push_back(row);
     }
-    results.assign(std::move(rows), {u"项目资料"_s});
+    results.assign(std::move(rows), latin ? QStringList {u"cafe"_s, u"strasse"_s} : QStringList {u"项目资料"_s});
     engine.rootContext()->setContextProperty(u"previewResults"_s, &results);
     QString qml = uR"(
         import QtQuick
@@ -3121,7 +3127,9 @@ int runResults(const QStringList& args)
         %1
         Window {
             id: window
-            width: 800; height: 60 + 8 * Theme.rowHeight
+            property bool folderMode: false
+            readonly property int previewRowHeight: folderMode ? 40 : Theme.rowHeight
+            width: 800; height: 60 + 8 * previewRowHeight
             color: Theme.background
             property alias hints: hints
             property alias field: field
@@ -3142,12 +3150,13 @@ int runResults(const QStringList& args)
             }
             ListView {
                 id: resultList
-                y: 60; width: parent.width; height: 8 * Theme.rowHeight
+                y: 60; width: parent.width; height: 8 * window.previewRowHeight
                 model: previewResults; currentIndex: -1
                 delegate: %2ResultRow {
                     objectName: "metadataRow-" + index
+                    compact: window.folderMode
                     width: resultList.width
-                    height: heading ? structuredHeight : structured && !dense ? Math.max(Theme.rowHeight, structuredHeight) : Theme.rowHeight
+                    height: heading ? structuredHeight : structured && !dense ? Math.max(window.previewRowHeight, structuredHeight) : window.previewRowHeight
                     hint: index + 1; hintTaken: index < 3
                     %3
                 }
@@ -3156,13 +3165,17 @@ int runResults(const QStringList& args)
     )"_s.arg(baseline.isEmpty() ? QString() : u"import \"%1\" as Baseline"_s.arg(QUrl::fromLocalFile(baseline).toString()),
              baseline.isEmpty() ? QString() : u"Baseline."_s,
              baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString(),
-             u"文件夹 · 可读性预览"_s);
+             latin ? u"cafe strasse"_s : u"文件夹 · 可读性预览"_s);
     QQmlComponent component(&engine);
     component.setData(qml.toUtf8(), QUrl(u"qrc:/results-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
     if (!window) {
         say(component.errorString());
         return 3;
+    }
+    if (latin) {
+        window->setWidth(valueAfter(args, u"--width", u"640"_s).toInt());
+        window->setProperty("folderMode", window->width() < 640); // below the launcher's minimum, use the folder box
     }
     QTimer watchdog;
     // GitHub #116's readouts wait about 30 s for a server that never answers,
@@ -3191,7 +3204,7 @@ int runResults(const QStringList& args)
     }
     pump(150);
     grab(u"always"_s);
-    if (!baseline.isEmpty() || picked)
+    if (!baseline.isEmpty() || picked || latin)
         return finish(window, saved);
     hints->setProperty("mode", u"held"_s);
     pump(100);

@@ -12,6 +12,7 @@
 #include "FuzzyMatch.h"
 #include "KeyChord.h"
 #include "MarkPlace.h"
+#include "NameFold.h"
 #include "ThumbnailProvider.h"
 #include "PathText.h"
 #include "Pinyin.h"
@@ -144,10 +145,19 @@ elide::Ranges compiledNameMatches(const QString& name, const std::vector<Compile
         const bool explicitFuzzy = useFuzzy && c.explicitFuzzy;
         const qsizetype i = placeToMark(name, c.term, ranges);
         if (i >= 0) {
-            ranges.append({i, c.term.size()});
+            qsizetype end = i + c.term.size();
+            while (end < name.size() && name[end].combiningClass() != 0)
+                ++end;
+            ranges.append({i, end - i});
             continue;
         }
         if (!explicitFuzzy) {
+            if (useFuzzy) {
+                if (const auto span = namefold::span(name, c.term)) {
+                    ranges.append(*span);
+                    continue;
+                }
+            }
             if (c.pinyinMatcher.valid()) {
                 if (const auto span = c.pinyinMatcher.findUtf16(nameView)) {
                     ranges.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
@@ -179,6 +189,8 @@ bool compiledNameHas(const QString& name, const CompiledHighlightTerm& c, bool r
         return true;
     if (c.explicitFuzzy)
         return !fuzzy::highlightRanges(name, c.term).isEmpty();
+    if (namefold::span(name, c.term))
+        return true;
     if (c.pinyinMatcher.valid() && c.pinyinMatcher.findUtf16(wtf8::view(name)).has_value())
         return true;
     return rowFuzzy && passesAutoFuzzyCompiled(name, c, utf8Name);
@@ -203,7 +215,13 @@ elide::Ranges compiledFolderMatches(
             ranges.append({i, c.term.size()});
             found = true;
         }
-        if (found || !c.pinyinMatcher.valid())
+        if (found)
+            continue;
+        if (const auto span = namefold::span(folder, c.term)) {
+            ranges.append(*span);
+            continue;
+        }
+        if (!c.pinyinMatcher.valid())
             continue;
         for (qsizetype from = 0; from < folder.size();) {
             qsizetype to = folder.indexOf(u'\\', from);

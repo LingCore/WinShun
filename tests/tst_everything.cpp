@@ -280,6 +280,16 @@ private slots:
         QCOMPARE(cut->search, sent.search);
     }
 
+    void keepsLiteralSpellings()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        index.add(root, "Cafe.txt", 0);
+        index.add(root, "Café.txt", 0);
+        WorkerPool pool(2);
+        QCOMPARE(paths(ev::find(index, pool, ask(u"cafe"_s))), QStringList {u"T:\\Cafe.txt"_s});
+    }
+
     void finds()
     {
         const auto index = sampleIndex();

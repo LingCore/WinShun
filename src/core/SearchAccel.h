@@ -77,6 +77,17 @@ struct SearchAccel {
     std::vector<std::uint32_t> chunkProgStart; // size = indexedNameChunks + 1
     std::vector<std::uint32_t> blockFirstName; // size = indexedNameChunks * kBlocksPerChunk
     std::vector<std::uint32_t> nameOffsets;    // size = distinctNames (strictly ascending)
+    // Only names with another spelling. Pack their keys together so a
+    // keystroke neither allocates per name nor decodes the whole index.
+    struct Variants {
+        struct Entry {
+            std::uint32_t id;
+            std::uint32_t end;
+        };
+        std::vector<Entry> entries;
+        std::string keys;
+    };
+    std::vector<Variants> variantNames; // one per chunk
 
     // Counts filled by buildSearchAccel, consumed when the lazy tables are made.
     std::uint32_t distinctHanNames = 0;
@@ -139,7 +150,11 @@ struct SearchAccel {
     std::size_t memoryBytes() const
     {
         const std::lock_guard lock(lazyMutex);
+        std::size_t variants = variantNames.capacity() * sizeof(Variants);
+        for (const auto& chunk : variantNames)
+            variants += chunk.entries.capacity() * sizeof(Variants::Entry) + (chunk.keys.empty() ? 0 : chunk.keys.capacity());
         return chunkFirstName.capacity() * sizeof(std::uint32_t)
+            + variants
             + chunkUsedBytes.capacity() * sizeof(std::uint32_t)
             + chunkHanStart.capacity() * sizeof(std::uint32_t)
             + chunkProgStart.capacity() * sizeof(std::uint32_t)

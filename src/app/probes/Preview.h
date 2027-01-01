@@ -60,7 +60,8 @@
 //
 //   WinShun.exe --preview-results <folder> [--dark] [--scale 1.5] [--size compact|standard|roomy]
 //     The real result model and rows over made-up folders, with D3D11 native
-//     text; hint modes and local Qt modifier events. --rows-source <folder>
+//     text. --latin-names [--width N] checks multilingual highlights at 640 DIP.
+//     Hint modes and local Qt modifier events. --rows-source <folder>
 //     compares a saved ResultRow.qml and IconNumber.qml from before an edit;
 //     --picked shoots rows 2 and 5 picked (the highlight of rows not current).
 //     --drop-pie-check checks the ordinary-user helper's real OLE registration,

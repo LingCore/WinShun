@@ -3265,7 +3265,7 @@ void SearchEngine::runContentSearch(const Job& job)
     // folders, size and time, as a name search would.
     std::vector<NameMatcher> conditions;
     for (const ParsedQuery& condition : parseConditions(request.conditions))
-        conditions.emplace_back(condition);
+        conditions.emplace_back(condition, false, NameMatcher::Spelling::Literal);
     const std::shared_ptr<const HiddenFolders> hiddenFolders = m_index->hiddenFolders(); // GitHub #351
     const auto content = m_index->contentIndex();
     const ContentIndex::SearchGuard searching(content.get()); // the content indexer waits meanwhile

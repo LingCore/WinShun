@@ -242,7 +242,8 @@ public:
     // `autoFuzzy`: enables FZF subsequence fallback on eligible unquoted plain
     // terms (>=3 chars, passing fuzzy::passesAutoThreshold). Off by default so
     // Everything IPC, QuickFilters and existing callers stay strictly deterministic.
-    explicit NameMatcher(const ParsedQuery& query, bool autoFuzzy = false);
+    enum class Spelling { Flexible, Literal };
+    explicit NameMatcher(const ParsedQuery& query, bool autoFuzzy = false, Spelling spelling = Spelling::Flexible);
 
     // Which terms the folders of an index hold, kept while one search looks
     // at many entries (siblings share them): one per thread and query.
@@ -313,6 +314,7 @@ public:
         std::string_view text;
         const pinyin::Matcher* pinyin = nullptr; // non-null when valid()
         bool initials = false;
+        bool variant = false; // also scan the alternate spellings
     };
     struct LiteralFastPath {
         enum class Mode : std::uint8_t { None, Required, AnyOf };
@@ -328,6 +330,7 @@ public:
         bool hasPinyin = false;
         bool hasInitials = false;
         bool hasSyllableMarks = false;
+        bool checkVariants = false;
         std::string termText;
         std::string fullKey; // canonical key for classifyName() equivalence
     };
@@ -389,15 +392,20 @@ private:
     EntryFilter m_filter;
     std::vector<NameMatcher> m_alternatives;
     std::vector<NameMatcher> m_conditions; // ParsedQuery::conditions: all of them, as well as this
+    struct FolderTerm {
+        pinyin::Matcher pinyin;
+        std::string folded;
+    };
     struct Positive {
         QueryTerm term;
         pinyin::Matcher pinyin; // valid() when the term can be read as pinyin
         pinyin::Matcher commonPinyin; // the same with each character's most common reading only
-        std::vector<pinyin::Matcher> folders; // the same for each ancestor segment
+        std::vector<FolderTerm> folders;
         bool initials = false; // a short ASCII term may name a program by word initials
         bool explicitFuzzy = false; // fz:/fuzzy: prefix
         bool autoFuzzy = false; // eligible for automatic FZF fallback/mode
         std::size_t patternChars = 0; // code-point count when explicitFuzzy || autoFuzzy
+        std::string folded; // alternate spelling, empty for literal-only searches
     };
 
     // `han()`: whether the name has Chinese characters (asked only when it

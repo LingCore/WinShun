@@ -1,4 +1,5 @@
 #include "NameSearch.h"
+#include "NameFold.h"
 #include "Query.h"
 #include "AppCatalog.h"
 #include "IndexService.h"
@@ -33,6 +34,23 @@ private slots:
         QTest::newRow("suffix") << u".pdf$"_s << u"report.pdf.bak"_s << false;
         QTest::newRow("whole-name") << u"^readme.md$"_s << u"README.md"_s << true;
         QTest::newRow("prefix-accented") << u"^über"_s << u"Überblick.pdf"_s << true;
+        QTest::newRow("plain-accented") << u"über"_s << u"Überblick.pdf"_s << true;
+        QTest::newRow("plain-latin") << u"lodz manana"_s << u"Łódź MAÑANA.txt"_s << true;
+        QTest::newRow("plain-width") << u"ａB３"_s << u"AＢ3.txt"_s << true;
+        QTest::newRow("plain-combining") << u"resume"_s << u"Re\u0301sume\u0301.pdf"_s << true;
+        QTest::newRow("plain-ligatures") << u"strasse coeur"_s << u"STRAẞE Cœur.pdf"_s << true;
+        QTest::newRow("plain-print-ligatures") << u"office"_s << u"Oﬃce.pdf"_s << true;
+        QTest::newRow("plain-accents") << u"noel senor"_s << u"Noël Señor.pdf"_s << true;
+        QTest::newRow("plain-parent") << u"cafe\\plan"_s << u"Café\\plan.txt"_s << true;
+        QTest::newRow("plain-parent-word") << u"cafe plan"_s << u"Café\\plan.txt"_s << true;
+        QTest::newRow("quoted-accent") << u"\"cafe\""_s << u"Café.pdf"_s << false;
+        QTest::newRow("anchor-accent") << u"^cafe"_s << u"Café.pdf"_s << false;
+        QTest::newRow("negative-accent") << u"pdf !cafe"_s << u"Café.pdf"_s << true;
+        QTest::newRow("glob-accent") << u"cafe*"_s << u"Café.pdf"_s << false;
+        QTest::newRow("no-compat-symbols") << u"x2"_s << u"x².txt"_s << false;
+        QTest::newRow("no-width-syntax") << u"！test"_s << u"test.txt"_s << false;
+        QTest::newRow("no-mark-stripping-in-kana") << u"かき"_s << u"か\u3099き.pdf"_s << false;
+        QTest::newRow("no-script-swap") << u"abc"_s << u"аbc.txt"_s << false; // Cyrillic а
         QTest::newRow("suffix-negated-cyrillic") << u"!отчёт$"_s << u"ИТОГОВЫЙ ОТЧЁТ"_s << false;
         QTest::newRow("no-pinyin-anchor") << u"^baogao"_s << u"报告.md"_s << false;
         QTest::newRow("regex") << u"regex:^IMG_\\d+\\.(jpg|png)$"_s << u"img_012.PNG"_s << true;
@@ -212,6 +230,57 @@ private slots:
         app.prepare();
         const auto found = searchApps({app}, query, NameMatcher(query), {});
         QCOMPARE(found.size(), std::size_t(1));
+    }
+
+    void latinInIndexAndApps()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        index.add(root, "Straße.pdf", 0);
+        const auto literal = index.add(root, "Strasse.pdf", 0);
+        index.add(root, "ＳＴＲＡＳＳＥ.pdf", 0);
+        WorkerPool pool(2);
+        const auto lock = index.readLock();
+        const auto search = [&](const QString& text, bool fuzzy = false) {
+            return searchNames(index, NameMatcher(parseQuery(text), fuzzy), {.limit = 20}, pool, {});
+        };
+        QCOMPARE(search(u"\"strass\""_s).totalMatches, 1u);
+        const auto found = search(u"strasse"_s);
+        QCOMPARE(found.totalMatches, 3u);
+        QCOMPARE(found.hits.front().id, literal);
+        QCOMPARE(search(u"\"strasse\""_s).totalMatches, 1u);
+        QCOMPARE(search(u"straße"_s).totalMatches, 3u);
+        QCOMPARE(search(u"strasse pdf"_s).totalMatches, 3u);
+        QCOMPARE(search(u"strasse"_s, true).totalMatches, 3u);
+        auto filtered = parseQuery(u"pdf"_s);
+        filtered.conditions = parseConditions({u"strasse"_s});
+        QCOMPARE(searchNames(index, NameMatcher(filtered), {}, pool, {}).totalMatches, 1u);
+        QCOMPARE(search(u"strasse !straße"_s).totalMatches, 2u);
+        QCOMPARE(search(u"strasse ext:pdf"_s).totalMatches, 3u);
+
+        AppInfo app;
+        app.name = u"Straße"_s;
+        app.id = u"test.street"_s;
+        app.target = u"T:\\street.exe"_s;
+        app.prepare();
+        const auto query = parseQuery(u"strasse"_s);
+        QCOMPARE(searchApps({app}, query, NameMatcher(query), {}).size(), 1u);
+    }
+
+    void latinHighlightOffsets()
+    {
+        const auto check = [](QStringView name, QStringView term, QStringView marked) {
+            const auto span = namefold::span(name, term);
+            QVERIFY(span.has_value());
+            QCOMPARE(name.sliced(span->first, span->second), marked);
+        };
+        check(u"🗺 Straße.pdf", u"strasse", u"Straße");
+        check(u"Straße.pdf", u"ss", u"ß");
+        check(u"Łódź Re\u0301sume\u0301.pdf", u"resume", u"Re\u0301sume\u0301");
+        check(u"東京 ＡＢＣ３", u"abc3", u"ＡＢＣ３");
+        check(u"Œuvre.txt", u"oe", u"Œ");
+        check(u"Oﬃce.txt", u"ffi", u"ﬃ");
+        check(u"Strasse.pdf", u"straße", u"Strasse");
     }
 
     void invalidQueries()
