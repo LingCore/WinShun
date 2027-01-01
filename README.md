@@ -129,6 +129,7 @@
 | 双击 `Ctrl` | 打开 / 关闭搜索框。可改成双击 `Alt`、`Shift`，或录制 `Alt+Space` 等组合键，也可直接录制 `Copilot` 键（`Win+Shift+F23`） |
 | `Enter` | 打开 |
 | `Ctrl+Enter` | 打开所在文件夹并选中结果，可在「设置 › 结果列表 › 操作习惯」另设备用键 |
+| `F2` / `Alt+Enter` | 重命名文件或文件夹 / 查看 Windows 属性 |
 | `Ctrl+Shift+Enter` | 以管理员身份运行 |
 | `Ctrl+1`～`Ctrl+9` | 打开第几项 |
 | `Tab` | 切换范围：全部 / 文件 / 内容（打开了“应用”标签时还有应用） |
@@ -231,6 +232,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.41**
+
+- **名称搜索**（#938）。输入 `cafe`、`第10章`、`H2O` 就能找到 `Café`、`第⑩章`、`H₂O`。全半角英数和日语假名也能互搜，简繁体互认可在设置中开启。
+- **结果操作与快贴**（#935、#936、#937）。行尾可加「重命名」「属性」，打开所在位置可另设备用键。隐藏剪贴板搜索框后，单按 `1`–`9` 就能粘贴。
+- **插件库**。可筛选免费插件，安装前能看到收费和试用说明。免费插件改为含付费功能时，更新前会请你确认。
+
+详见 [0.99.41 发布说明](docs/release-notes/v0.99.41.md)。
+
 **0.99.40**
 
 - **时钟与日历 1.5.0**：日程提醒升级为屏幕右下角不抢焦点的置顶提醒卡片，支持「知道了」逐条/全部确认、「10 分钟后」「1 小时后」稍后提醒、点击条目直达对应日期，以及全屏/演示/勿扰自动暂缓与重启保留；同时修复在当前选中日期添加或编辑提醒后列表不刷新的问题。
@@ -252,15 +261,7 @@ winget install LingCore.WinShun
 - **OFD 正文搜索、对话框按程序记目录与收藏圆盘「最近」**：新增隔离进程 OFD 发票/公文正文提取、索引与空格预览（**按意思找 1.3.11** 同步支持）；文件对话框可选按程序记住上次本地目录；收藏圆盘「收藏」旁新增「最近」芯片展开最近文件夹。
 - **官方插件更新与稳定性修复**（#875、#927、#930、#932）：**时钟与日历 1.4.0** 新增任务栏时钟居中对齐并修复重启资源管理器后自动重连；**截图与录屏 1.13.1** 支持录屏回退 CPU NV12、编辑窗默认裁剪提示、文本框内 `F4`/`Alt+D` 及晾衣绳原地更新高亮；**鼠标手势 2.15.0** 支持 `{process_path}`/`{process_dir}`；修复漏收 Caps Lock 松开导致空格预览失效、文件夹/对话框“搜索前缀+空格”、对话框文件名框回退竞态、剪贴板置顶空窗、部署版 `QT_PLUGIN_PATH` 冲突及首次右键缺失托盘子菜单。
 
-详见 [0.99.38 发布说明](docs/release-notes/v0.99.38.md)。
-
-**0.99.37**
-
-- **截图与录屏 1.13.0**（#921、#922、#928）：统一可视化「截图与贴图历史」窗口，支持按类型筛选与 `Ctrl+F` 搜索截图内文字；HDR 截屏/录屏升级 ITU-R BT.2390 色调映射；贴图放大超屏后支持中键拖动或 `Shift`+拖动自由二维平移。
-- **功能发现、应用面板与插件库**：搜索框支持「帮助 <词>」直查功能/设置/插件库，设置搜索兜底匹配未装插件；应用面板新增拼音 A–Z 索引栏、收藏分组与重排；插件库新增「只看官方」筛选开关。
-- **音视频预览与官方插件更新**：音视频预览记住上次音量和静音状态（#923）；**时钟与日历 1.3.0** 支持 `{n}` 手动换行并修复竖向/单行任务栏时钟截断与经典任务栏提示（#929、#927）；**桌面盒子 1.16.0** 支持自定义贴边胶囊展开/收起延迟并修复重命名误收起；修复 `Server/srvsvc` 异常下的快捷方式创建卡顿、卡死对话框跳转及插件原生界面纵向拉伸问题（**一言 1.1.1**）。
-
-详见 [0.99.37 发布说明](docs/release-notes/v0.99.37.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.38 发布说明](docs/release-notes/v0.99.38.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -453,6 +454,7 @@ Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's
 | `Ctrl` twice | Open / close the search box (or Alt or Shift twice, or a shortcut such as `Alt+Space`). You can also record the `Copilot` key (`Win+Shift+F23`). |
 | `Enter` | Open |
 | `Ctrl+Enter` | Show in folder. Add a second shortcut under Settings › Result list › Behavior. |
+| `F2` / `Alt+Enter` | Rename a file or folder / open Windows Properties |
 | `Ctrl+Shift+Enter` | Run as administrator |
 | `Ctrl+1`…`Ctrl+9` | Open the nth row |
 | `Tab` | Switch scope: All / Files / Content (and Apps when its tab is on) |
@@ -555,6 +557,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.41**
+
+- **Name search** (#938). Type `cafe`, `Chapter10` or `H2O` to find `Café`, `Chapter⑩` or `H₂O`. Search across character widths and Japanese kana, with optional Simplified and Traditional Chinese matching.
+- **Result actions and quick paste** (#935, #936, #937). Add Rename and Properties to result rows or set a second shortcut for Show in folder. Hide the clipboard search box to paste with `1`–`9` alone.
+- **Plugin library**. Filter for free plugins and see pricing and trial terms before installing. WinShun asks before updating a free plugin that adds paid features.
+
+See the [0.99.41 release notes](docs/release-notes/v0.99.41.md).
+
 **0.99.40**
 
 - **Clock and calendar 1.5.0**: due reminders now open as a persistent, non-focus-stealing topmost alert card at the bottom-right corner with individual or bulk **Got it**, **10 min** / **1 hour** snooze, click-to-jump to that date, full-screen/Do Not Disturb deferral, and restart persistence; also fixes the reminder list not refreshing after adding or editing a reminder on the currently selected date.
@@ -576,15 +586,7 @@ See the [0.99.39 release notes](docs/release-notes/v0.99.39.md).
 - **OFD text search, dialog folder memory & Drop pie Recent**: sandboxed OFD invoice/document full-text search, indexing and Space preview (**Search by meaning 1.3.11**); optional per-app last-folder memory for Open/Save dialogs; a **Recent** chip beside Favorite on the drag drop pie.
 - **Plugin updates & reliability fixes** (#875, #927, #930, #932): **Clock and calendar 1.4.0** adds centered clock alignment and Explorer-restart reconnection; **Screenshot and recording 1.13.1** adds CPU NV12 recording fallback, default edge-crop hints, `F4`/`Alt+D` in text boxes, and clothesline update highlighting; **Mouse gestures 2.15.0** adds `{process_path}`/`{process_dir}`; fixes missed Caps Lock release stalling Space preview, folder/dialog prefix-space completion, dialog filename-box clear race, orphaned clipboard windows, inherited `QT_PLUGIN_PATH` startup crashes, and first-click tray submenu gaps.
 
-See the [0.99.38 release notes](docs/release-notes/v0.99.38.md).
-
-**0.99.37**
-
-- **Screenshot and recording 1.13.0** (#921, #922, #928): unified visual Screenshot & Pin History window with type filters and `Ctrl+F` in-image text search; ITU-R BT.2390 perceptual HDR-to-SDR tone mapping; middle-drag and `Shift`+drag 2D panning on zoomed pins.
-- **Feature discovery, Apps grid & Plugin library**: type `help <topic>` to search built-in features, settings and library plugins directly, with uninstalled plugin fallback in Settings search; Apps grid adds an A–Z / # quick-jump rail, favorite groups and drag/`Alt+←`/`→` reordering; Plugin library adds an **Official only** filter.
-- **Media preview & plugin updates**: audio and video previews remember volume and mute across restarts (#923); **Clock and calendar 1.3.0** adds `{n}` manual line breaks and fixes vertical/single-line taskbar clock clipping (#929, #927); **Desktop Boxes 1.16.0** adds configurable edge capsule expand/collapse delays; fixes 40 s shortcut creation stalls under broken `Server/srvsvc`, hung file-dialog jumps and tall native plugin UI stretching (**One line 1.1.1**).
-
-See the [0.99.37 release notes](docs/release-notes/v0.99.37.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.38 release notes](docs/release-notes/v0.99.38.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
