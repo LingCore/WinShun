@@ -16,6 +16,39 @@ namespace ws::elide {
 
 namespace {
 
+// Some fallback fonts draw a separate dotted circle for a combining
+// dakuten. Measure and paint the same composed syllable. Only compose
+// these pairs: normalizing a whole name could change unrelated symbols.
+QString displayKana(const QString& raw, Ranges& ranges)
+{
+    if (!raw.contains(u'\u3099') && !raw.contains(u'\u309a'))
+        return raw;
+    QString shown;
+    shown.reserve(raw.size());
+    std::vector<qsizetype> positions;
+    positions.reserve(raw.size());
+    for (qsizetype i = 0; i < raw.size(); ++i) {
+        if (i > 0 && (raw[i] == u'\u3099' || raw[i] == u'\u309a')) {
+            const auto pair = raw.mid(i - 1, 2).normalized(QString::NormalizationForm_C);
+            if (pair.size() == 1) {
+                shown.back() = pair.front();
+                positions.push_back(shown.size() - 1);
+                continue;
+            }
+        }
+        positions.push_back(shown.size());
+        shown.append(raw[i]);
+    }
+    for (auto& [start, length] : ranges) {
+        if (start < 0 || start >= raw.size() || length <= 0)
+            continue;
+        const auto last = start + std::min(length, raw.size() - start) - 1;
+        start = positions[start];
+        length = positions[last] - start + 1;
+    }
+    return shown;
+}
+
 void appendHtmlEscaped(QString& out, QStringView text)
 {
     qsizetype run = 0;
@@ -151,7 +184,7 @@ void clearMetricsCache()
     metricsCache().clear();
 }
 
-QString highlighted(const QString& text, Ranges ranges, const QColor& color, bool bold)
+static QString renderHighlighted(const QString& text, Ranges ranges, const QColor& color, bool bold)
 {
     if (text.isEmpty())
         return {};
@@ -189,15 +222,22 @@ QString highlighted(const QString& text, Ranges ranges, const QColor& color, boo
     return html;
 }
 
-QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFont& font, const QColor& color, bool bold)
+QString highlighted(const QString& raw, Ranges ranges, const QColor& color, bool bold)
 {
+    const auto text = displayKana(raw, ranges);
+    return renderHighlighted(text, std::move(ranges), color, bold);
+}
+
+QString shortenedHtml(const QString& raw, Ranges ranges, qreal width, const QFont& font, const QColor& color, bool bold)
+{
+    const auto text = displayKana(raw, ranges);
     if (text.isEmpty())
         return {};
     if (ranges.size() > 1)
         std::sort(ranges.begin(), ranges.end());
     const qreal room = width - 2; // what the advances leave out (kerning, rounding)
     if (room <= 0 && !ranges.isEmpty())
-        return highlighted(text, std::move(ranges), color, bold);
+        return renderHighlighted(text, std::move(ranges), color, bold);
 
     const qsizetype n = text.size();
     constexpr qsizetype kStackCap = 256;
@@ -257,7 +297,7 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
     }
     const auto widthOf = [&](qsizetype from, qsizetype to) { return before[to] - before[from]; };
     if (fitsAll)
-        return highlighted(text, std::move(ranges), color, bold);
+        return renderHighlighted(text, std::move(ranges), color, bold);
 
     // Shortened in its middle, keeping as much of its end as of its start
     // (the end of a file's name says which one: "…第三版.docx", "…(2).pdf").
@@ -302,7 +342,7 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
         return text.mid(from, head - from) + u"…"_s + text.mid(tail, to - tail);
     };
     if (ranges.isEmpty())
-        return highlighted(shortened(0, n, room), {}, color, bold);
+        return renderHighlighted(shortened(0, n, room), {}, color, bold);
 
     // Each side of the ranges shortened in its middle: the start of the
     // text and what is just before them; just after them and the end.
@@ -312,7 +352,7 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
         coreTo = std::max(coreTo, start + length);
     const qreal spare = room - widthOf(coreFrom, coreTo);
     if (spare < 0)
-        return highlighted(text, std::move(ranges), color, bold); // the Text elides it
+        return renderHighlighted(text, std::move(ranges), color, bold); // the Text elides it
     const qreal leftWidth = widthOf(0, coreFrom);
     const qreal rightWidth = widthOf(coreTo, n);
     // Each shortened side needs at least an ellipsis. If both won't
@@ -323,7 +363,7 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
             shown += u'…';
         for (auto& range : ranges)
             range.first -= coreFrom;
-        return highlighted(shown, std::move(ranges), color, bold);
+        return renderHighlighted(shown, std::move(ranges), color, bold);
     }
     qreal leftRoom = spare / 2;
     qreal rightRoom = spare / 2;
@@ -338,7 +378,7 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
     const QString shown = leftPart + text.mid(coreFrom, coreTo - coreFrom) + shortened(coreTo, n, rightRoom);
     for (auto& range : ranges)
         range.first += leftPart.size() - coreFrom;
-    return highlighted(shown, std::move(ranges), color, bold);
+    return renderHighlighted(shown, std::move(ranges), color, bold);
 }
 
 } // namespace ws::elide

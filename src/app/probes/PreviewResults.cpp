@@ -3236,6 +3236,13 @@ int runResults(const QStringList& args)
         }
     }
     if (kanaNames) {
+        auto* row = visualNamed(window->contentItem(), u"metadataRow-3"_s);
+        auto* title = row ? visualNamed(row, u"resultTitle"_s) : nullptr;
+        if (!title || title->property("truncated").toBool() || !title->property("text").toString().contains(u"がいど")
+            || results.data(results.index(3), ResultModel::NameRole).toString() != names[3]) {
+            qWarning("preview: decomposed kana must render as whole syllables without changing the source name");
+            saved = false;
+        }
         for (int i = 0; i < 4; ++i) {
             const auto span = results.data(results.index(i), ResultModel::NameMatchesRole).toList();
             if (span.size() != 2 || span[0].toInt() != 0 || span[1].toInt() != names[i].size()) {
