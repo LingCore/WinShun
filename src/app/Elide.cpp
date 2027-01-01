@@ -347,9 +347,18 @@ QString shortenedHtml(const QString& raw, Ranges ranges, qreal width, const QFon
     // Each side of the ranges shortened in its middle: the start of the
     // text and what is just before them; just after them and the end.
     const qsizetype coreFrom = ranges.front().first;
-    qsizetype coreTo = 0;
-    for (const auto& [start, length] : std::as_const(ranges))
-        coreTo = std::max(coreTo, start + length);
+    qsizetype coreTo = coreFrom;
+    for (qsizetype i = 0; i < ranges.size(); ++i) {
+        const auto [start, length] = ranges.at(i);
+        const auto end = std::max(coreTo, start + length);
+        // Several hits may be too far apart to show together. Keep the
+        // first complete ones instead of letting Text cut the first word.
+        if (i > 0 && widthOf(coreFrom, end) > room) {
+            ranges.resize(i);
+            break;
+        }
+        coreTo = end;
+    }
     const qreal spare = room - widthOf(coreFrom, coreTo);
     if (spare < 0)
         return renderHighlighted(text, std::move(ranges), color, bold); // the Text elides it

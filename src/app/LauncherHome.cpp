@@ -856,7 +856,7 @@ void Launcher::showApps()
                     rows.push_back(ws::appResult((*apps)[i]));
             } else if (const ParsedQuery query = parseQuery(text, regexTerms()); !chosen.empty() && query.error.isEmpty()) {
                 const FuzzyMode appFuzzy = regexTerms() ? FuzzyMode::Off : fuzzyModeFromName(m_fuzzyMode);
-                const NameMatcher matcher(query, appFuzzy == FuzzyMode::On);
+                const NameMatcher matcher(query, appFuzzy == FuzzyMode::On, NameMatcher::spellingFor(m_matchChineseVariants));
                 const QSet<std::size_t> among(chosen.cbegin(), chosen.cend());
                 const QStringList history = m_recordHistory ? m_history->ranked(text, now) : QStringList();
                 const History::Affinities affinities

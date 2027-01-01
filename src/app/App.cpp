@@ -2801,6 +2801,7 @@ void App::applySettings(bool initial)
     m_launcher->setTabEntersFavoriteFolder(m_settings.tabEntersFavoriteFolder);
     m_launcher->setSearchKinds(m_settings.searchApps, m_settings.searchSystem);
     m_launcher->setSearchWindows(m_settings.searchWindows);
+    m_launcher->setMatchChineseVariants(m_settings.matchChineseVariants);
     m_launcher->setRegexMode(m_settings.regexMode);
     m_launcher->setFuzzyMode(m_settings.fuzzyMode);
     m_launcher->setFolderTyping(m_settings.folderTyping);

@@ -791,7 +791,7 @@ ContentScope::Place resolvePlace(const FileIndex& index, const ContentFolderSpec
                 term.ancestors.push_back(text::foldAscii(names[i]));
             ParsedQuery query;
             query.terms.push_back(std::move(term));
-            const NameSearchOutput out = searchNames(index, NameMatcher(query),
+            const NameSearchOutput out = searchNames(index, NameMatcher(query, false, NameMatcher::spellingFor(request.matchChineseVariants)),
                 {.limit = kScopeApproximate, .foldersOnly = true}, pool, isCancelled);
             for (const NameHit& hit : out.hits)
                 ids.push_back(hit.id);
@@ -2019,7 +2019,8 @@ void SearchEngine::runNameSearch(const Job& job)
         // and constrain by the folder's identity, as for Explorer typing.
         const ParsedQuery named = withTypes(
             !typedIn && !typedPath.folder.isEmpty() ? parseQuery(typedPath.name) : query, types, searchHidden);
-        const NameMatcher matcher(named, autoFuzzyNow);
+        const auto spelling = NameMatcher::spellingFor(request.matchChineseVariants);
+        const NameMatcher matcher(named, autoFuzzyNow, spelling);
         // A path typed from some folder along the way ("tools/out/"); none in regex mode.
         const auto relative = [&] { return request.regex ? pathtext::RelativePath() : pathtext::splitRelative(request.text); };
         EntryFilter filter = request.filter;
@@ -2109,10 +2110,10 @@ void SearchEngine::runNameSearch(const Job& job)
             } else if (counting) {
                 // The same words, bounds and skipped files, without the kind.
                 ParsedQuery words = !typedIn && !typedPath.folder.isEmpty() ? parseQuery(typedPath.name) : query;
-                countLater = [this, index, id = job.id, autoFuzzyNow, filter, tally = std::move(tally),
+                countLater = [this, index, id = job.id, autoFuzzyNow, spelling, filter, tally = std::move(tally),
                                  words = withTypes(std::move(words), {}, searchHidden)]() -> std::optional<TypeCounts> {
                     const auto lock = index->readLock();
-                    const NameMatcher all(words, autoFuzzyNow);
+                    const NameMatcher all(words, autoFuzzyNow, spelling);
                     const NameSearchOptions count {.limit = 1, .filter = filter, .tally = &tally, .countOnly = true};
                     const NameSearchOutput out = searchNames(*index, all, count, m_pool, [&] { return isStale(id); });
                     return out.cancelled ? std::nullopt : std::optional<TypeCounts>(out.typeCounts);
@@ -2288,7 +2289,7 @@ void SearchEngine::runNameSearch(const Job& job)
                     ranked.push_back({hit.score + 50, fromPlace(settings[hit.index], false)});
                 if (!within.empty()) {
                     const ParsedQuery withinQuery = parseQuery(asked);
-                    const NameMatcher withinMatcher(withinQuery);
+                    const NameMatcher withinMatcher(withinQuery, false, spelling);
                     std::size_t shownWithin = 0;
                     for (const PlaceHit& hit : searchPlaces(within, withinQuery, withinMatcher, request.history, request.historyAffinity)) {
                         if (shownWithin++ >= kPlacesShown)
@@ -2299,7 +2300,7 @@ void SearchEngine::runNameSearch(const Job& job)
                 if (!help.empty()) {
                     const auto runHelp = [&](const QString& topic) {
                         const ParsedQuery helpQuery = parseQuery(topic);
-                        const NameMatcher helpMatcher(helpQuery);
+                        const NameMatcher helpMatcher(helpQuery, false, spelling);
                         return searchPlaces(help, helpQuery, helpMatcher, request.history, request.historyAffinity);
                     };
                     std::vector<PlaceHit> helpHits = runHelp(askedHelp);
@@ -2563,7 +2564,7 @@ void SearchEngine::runNameSearch(const Job& job)
         const bool promote = rankBy == RankBy::Match && anywhere && !listing && relative().names.isEmpty();
         const bool learnedFirst = promote && request.order.key == SortKey::Rank && !filtered && !insideFirst;
         // Fuzzy always on: a favorite found by a guess alone is not put first.
-        const std::optional<NameMatcher> asTyped = autoFuzzyNow ? std::optional<NameMatcher>(std::in_place, named) : std::nullopt;
+        const std::optional<NameMatcher> asTyped = autoFuzzyNow ? std::optional<NameMatcher>(std::in_place, named, false, spelling) : std::nullopt;
         promoteFavorites(results, total, request, matcher, asTyped ? *asTyped : matcher, autoFuzzyNow, promote, learnedFirst, *apps, *places, *m_onDisk, m_index, types);
 
         // Nothing at all is named as typed (no file or folder, no app, place
@@ -2583,7 +2584,7 @@ void SearchEngine::runNameSearch(const Job& job)
                 reading.filter = query.filter; // the bounds stay as typed
             std::unordered_map<EntryId, NameHit> best;
             for (const ParsedQuery& reading : readings) {
-                const NameMatcher spoken(withTypes(reading, types, hidden));
+                const NameMatcher spoken(withTypes(reading, types, hidden), false, spelling);
                 const auto lock = index->readLock();
                 const NameSearchOptions options {.limit = static_cast<std::size_t>(request.limit),
                     .foldersOnly = foldersOnly,
@@ -2634,7 +2635,7 @@ void SearchEngine::runNameSearch(const Job& job)
                     results = fromHits(*index, hits, insideFirst, m_pool);
                 }
                 total = static_cast<qint64>(best.size());
-                arrange(results, request, NameMatcher(withTypes(readings.front(), types, hidden)), rankBy, *m_onDisk,
+                arrange(results, request, NameMatcher(withTypes(readings.front(), types, hidden), false, spelling), rankBy, *m_onDisk,
                     typedPath.folder, queryHasFilters, preferred);
                 for (SearchResult& r : results)
                     r.approximate = true; // the recent ones arrange() puts first too
@@ -2651,7 +2652,7 @@ void SearchEngine::runNameSearch(const Job& job)
             const auto fuzzyBegan = Clock::now();
             const auto fuzzyOnDisk = m_onDisk->waited();
             const auto counted = qScopeGuard([&] { alike += Clock::now() - fuzzyBegan - (m_onDisk->waited() - fuzzyOnDisk); });
-            const NameMatcher fuzzyMatcher(withTypes(query, types, hidden), true);
+            const NameMatcher fuzzyMatcher(withTypes(query, types, hidden), true, spelling);
             NameSearchOutput out;
             {
                 const auto lock = index->readLock();
@@ -2865,7 +2866,8 @@ void SearchEngine::runDriveWalk(const Job& job)
     const bool foldersOnly = request.scope == Scope::Folders;
     const std::vector<std::string> types = foldersOnly ? std::vector<std::string>() : foldedExtensions(request.extensions);
     const Hidden hidden = hiddenOf(request, query, types);
-    const NameMatcher matcher(withTypes(query, types, hidden), !request.regex && request.fuzzyMode == FuzzyMode::On);
+    const NameMatcher matcher(withTypes(query, types, hidden), !request.regex && request.fuzzyMode == FuzzyMode::On,
+        NameMatcher::spellingFor(request.matchChineseVariants));
     const bool prefilter = matcher.filtersNames();
     const bool needFile = !types.empty();
     const EntryFilter& extraFilter = request.filter;
@@ -3259,7 +3261,8 @@ void SearchEngine::runContentSearch(const Job& job)
     // The files named among the words ("ext:py", "*.md"): by their names, as a name search.
     const ParsedQuery typedFiles = parseQuery(where.files.join(u' '));
     const std::optional<NameMatcher> onlyFiles
-        = typedFiles.isEmpty() || !typedFiles.error.isEmpty() ? std::nullopt : std::optional<NameMatcher>(std::in_place, typedFiles, false);
+        = typedFiles.isEmpty() || !typedFiles.error.isEmpty() ? std::nullopt : std::optional<NameMatcher>(std::in_place, typedFiles, false,
+            NameMatcher::spellingFor(request.matchChineseVariants));
     const std::vector<std::string> skippedNames = foldedExtensions(request.excludedFileNames);
     // The quick filters: a file to read is one they let through, by its name,
     // folders, size and time, as a name search would.

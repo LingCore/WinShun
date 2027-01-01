@@ -333,6 +333,7 @@ public:
         // and DialogBar pass the user's setting. Explicit fz:/fuzzy: terms still
         // work regardless of this mode (except in regex mode).
         FuzzyMode fuzzyMode = FuzzyMode::Off;
+        bool matchChineseVariants = false;
     };
 
     explicit SearchEngine(

@@ -12,6 +12,7 @@
 #include <mutex>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ws {
@@ -86,6 +87,14 @@ struct SearchAccel {
         };
         std::vector<Entry> entries;
         std::string keys;
+
+        void add(std::uint32_t id, std::string_view key)
+        {
+            if (key.empty())
+                return;
+            keys.append(key);
+            entries.push_back({id, static_cast<std::uint32_t>(keys.size())});
+        }
     };
     std::vector<Variants> variantNames; // one per chunk
 
@@ -94,6 +103,7 @@ struct SearchAccel {
     std::uint32_t distinctProgramNames = 0;
 
     // Pre-filtered subsets for skipping irrelevant names in Pass 1 (lazy).
+    mutable std::vector<Variants> chineseNames; // only after a search with Chinese matching enabled
     mutable std::vector<HanName> hanNames;           // distinct names containing Han characters
     mutable std::vector<std::uint32_t> programNames; // distinct names with 3-char program extensions
 
@@ -119,6 +129,7 @@ struct SearchAccel {
     static constexpr std::uint8_t kLazyExt = 2;
     static constexpr std::uint8_t kLazyEntries = 4;
     static constexpr std::uint8_t kLazyPrograms = 8;
+    static constexpr std::uint8_t kLazyChinese = 16;
     static constexpr std::uint8_t kLazyNames = kLazyHan | kLazyPrograms;
     mutable std::mutex lazyMutex;
     mutable std::atomic<std::uint8_t> lazyBuilt {0};
@@ -150,9 +161,12 @@ struct SearchAccel {
     std::size_t memoryBytes() const
     {
         const std::lock_guard lock(lazyMutex);
-        std::size_t variants = variantNames.capacity() * sizeof(Variants);
-        for (const auto& chunk : variantNames)
-            variants += chunk.entries.capacity() * sizeof(Variants::Entry) + (chunk.keys.empty() ? 0 : chunk.keys.capacity());
+        std::size_t variants = 0;
+        for (const auto* table : {&variantNames, &std::as_const(chineseNames)}) {
+            variants += table->capacity() * sizeof(Variants);
+            for (const auto& chunk : *table)
+                variants += chunk.entries.capacity() * sizeof(Variants::Entry) + (chunk.keys.empty() ? 0 : chunk.keys.capacity());
+        }
         return chunkFirstName.capacity() * sizeof(std::uint32_t)
             + variants
             + chunkUsedBytes.capacity() * sizeof(std::uint32_t)

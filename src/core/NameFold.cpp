@@ -1,12 +1,15 @@
 #include "NameFold.h"
 
 #include "Kana.h"
+#include "Pinyin.h"
 #include "TextUtil.h"
 #include "Wtf8.h"
 
 #include <algorithm>
 #include <array>
 #include <vector>
+
+#include <windows.h>
 
 namespace ws::namefold {
 namespace {
@@ -39,8 +42,61 @@ constexpr bool circleBlock(unsigned char first, unsigned char second) noexcept
         || (first == 0xe3 && (second == 0x89 || second == 0x8a));
 }
 
+constexpr int scriptDigit(QChar c) noexcept
+{
+    const auto u = c.unicode();
+    if (u >= u'₀' && u <= u'₉')
+        return u - u'₀';
+    if (u >= u'⁴' && u <= u'⁹')
+        return u - u'⁰';
+    switch (u) {
+    case u'⁰': return 0;
+    case u'¹': return 1;
+    case u'²': return 2;
+    case u'³': return 3;
+    default: return -1;
+    }
+}
+
+// Use one common spelling in both directions, including mixed-script names.
+// Mapping simplified text to a single traditional spelling loses e.g. 髮 in 发.
+// One NLS call on first use, never one per name or per keystroke.
+QChar simplified(QChar c)
+{
+    if (!pinyin::isHan(c.unicode()))
+        return c;
+    static const auto table = [] {
+        constexpr int count = pinyin::kLastHan - pinyin::kFirstHan + 1;
+        std::array<wchar_t, count> source, mapped;
+        for (int i = 0; i < count; ++i)
+            source[i] = static_cast<wchar_t>(pinyin::kFirstHan + i);
+        if (LCMapStringEx(L"zh-CN", LCMAP_SIMPLIFIED_CHINESE, source.data(), count, mapped.data(), count,
+                nullptr, nullptr, 0) != count)
+            return source;
+        // Windows leaves these characters unchanged even in 後臺 and 關於.
+        mapped[u'後' - pinyin::kFirstHan] = L'后';
+        mapped[u'於' - pinyin::kFirstHan] = L'于';
+        return mapped;
+    }();
+    return QChar(table[c.unicode() - pinyin::kFirstHan]);
+}
+
+bool changesHan(std::string_view name)
+{
+    for (std::size_t i = text::findFirstNonAscii(name.data(), name.size()); i + 2 < name.size(); ++i) {
+        const auto first = static_cast<unsigned char>(name[i]);
+        if (first < 0xe4 || first > 0xe9)
+            continue;
+        const QChar c(static_cast<char16_t>(((first & 15) << 12) | ((name[i + 1] & 63) << 6) | (name[i + 2] & 63)));
+        if (simplified(c) != c)
+            return true;
+        i += 2;
+    }
+    return false;
+}
+
 // Limit canonical decomposition to Latin letters. A compatibility
-// decomposition of the whole string would also turn e.g. x² into x2.
+// decomposition of the whole string would also turn e.g. xⁿ into xn.
 QString latin(QChar c)
 {
     switch (c.toLower().unicode()) {
@@ -77,7 +133,7 @@ QStringView spelling(QChar c)
     return table[c.unicode() < 0x250 ? c.unicode() : c.unicode() - 0x1e00 + 0x250];
 }
 
-QString fold(QStringView text, std::vector<qsizetype>* offsets = nullptr)
+QString fold(QStringView text, bool chinese, std::vector<qsizetype>* offsets = nullptr)
 {
     QString out;
     out.reserve(text.size());
@@ -97,6 +153,10 @@ QString fold(QStringView text, std::vector<qsizetype>* offsets = nullptr)
             if (joined)
                 ++i;
         }
+        if (const int digit = scriptDigit(c); digit >= 0)
+            c = QChar(static_cast<char16_t>(u'0' + digit));
+        if (chinese)
+            c = simplified(c);
         const QStringView mapped = spelling(c);
         afterLatin = !mapped.isEmpty() || (c >= u'a' && c <= u'z');
         if (const int n = circled(c); n >= 0) {
@@ -121,6 +181,8 @@ bool mayChange(std::string_view name) noexcept
     for (std::size_t i = text::findFirstNonAscii(name.data(), name.size()); i + 1 < name.size(); ++i) {
         const auto a = static_cast<unsigned char>(name[i]);
         const auto b = static_cast<unsigned char>(name[i + 1]);
+        if ((a == 0xc2 && (b == 0xb9 || b == 0xb2 || b == 0xb3)) || (a == 0xe2 && (b == 0x81 || b == 0x82)))
+            return true; // superscript and subscript digits
         if (circleBlock(a, b))
             return true;
         if (a == 0xe3 && b >= 0x81 && b <= 0x83)
@@ -152,30 +214,35 @@ bool hasCircle(std::string_view text) noexcept
     return false;
 }
 
-std::string alternate(std::string_view input)
+std::string chineseAlternate(std::string_view input)
 {
-    if (!mayChange(input))
+    return changesHan(input) ? wtf8::fromUtf16(wtf8::view(fold(wtf8::toQString(input), true))) : std::string();
+}
+
+std::string alternate(std::string_view input, bool chinese)
+{
+    if (!mayChange(input) && !(chinese && changesHan(input)))
         return {};
-    auto folded = wtf8::fromUtf16(wtf8::view(fold(wtf8::toQString(input))));
+    auto folded = wtf8::fromUtf16(wtf8::view(fold(wtf8::toQString(input), chinese)));
     if (text::equalsFolded(input, folded))
         return {};
     return folded;
 }
 
-std::string queryKey(std::string_view literal)
+std::string queryKey(std::string_view literal, bool chinese)
 {
-    if (mayChange(literal))
-        return wtf8::fromUtf16(wtf8::view(fold(wtf8::toQString(literal))));
+    if (mayChange(literal) || (chinese && pinyin::hasHan(literal)))
+        return wtf8::fromUtf16(wtf8::view(fold(wtf8::toQString(literal), chinese)));
     if (std::ranges::any_of(literal, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); }))
         return std::string(literal);
     return {};
 }
 
-int score(std::string_view name, std::string_view literal, std::string_view folded)
+int score(std::string_view name, std::string_view literal, std::string_view folded, bool chinese)
 {
     if (folded.empty())
         return -1;
-    const auto other = alternate(name);
+    const auto other = alternate(name, chinese);
     if (other.empty() && literal == folded)
         return -1;
     const auto candidate = other.empty() ? name : std::string_view(other);
@@ -183,10 +250,11 @@ int score(std::string_view name, std::string_view literal, std::string_view fold
          pos = text::findFolded(candidate, folded, pos + 1)) {
         const bool left = insideNumber(candidate, pos);
         const bool right = insideNumber(candidate, pos + folded.size());
-        // Only a split inside a digit run needs the original offset map.
-        if ((left || right) && !other.empty() && hasCircle(name)) {
+        // When both sides changed, the shared key is only a candidate:
+        // 發 and 髮 both map to 发, just as ² and ₂ both map to 2.
+        if (!other.empty() && (literal != folded || ((left || right) && hasCircle(name)))) {
             const auto original = wtf8::toQString(name);
-            const auto hit = span(original, wtf8::toQString(literal));
+            const auto hit = span(original, wtf8::toQString(literal), chinese);
             if (!hit)
                 return -1;
             return hit->first != 0 ? 1 : hit->second == original.size() ? 3 : 2;
@@ -202,17 +270,36 @@ int score(std::string_view name, std::string_view literal, std::string_view fold
     return -1;
 }
 
-std::optional<std::pair<qsizetype, qsizetype>> span(QStringView name, QStringView term)
+std::optional<std::pair<qsizetype, qsizetype>> span(QStringView name, QStringView term, bool chinese)
 {
-    const auto variant = [](QChar c) {
+    const auto variant = [chinese](QChar c) {
         return (c >= u'À' && c <= u'\u036f') || (c >= u'\u1e00' && c <= u'\u1eff')
-            || (c >= u'\ufb00' && c <= u'\ufb06') || (c >= u'０' && c <= u'ｚ') || circled(c) >= 0 || kana::isKana(c.unicode());
+            || (c >= u'\ufb00' && c <= u'\ufb06') || (c >= u'０' && c <= u'ｚ') || circled(c) >= 0
+            || scriptDigit(c) >= 0 || kana::isKana(c.unicode()) || (chinese && simplified(c) != c);
     };
     if (term.isEmpty() || (std::ranges::none_of(name, variant) && std::ranges::none_of(term, variant)))
         return std::nullopt;
     std::vector<qsizetype> offsets;
-    const QString folded = fold(name, &offsets);
-    const QString needle = fold(term);
+    const QString folded = fold(name, chinese, &offsets);
+    std::vector<qsizetype> termOffsets;
+    const QString needle = fold(term, chinese, &termOffsets);
+    const auto conflicts = [&](qsizetype start) {
+        for (qsizetype i = 0; i < needle.size(); ++i) {
+            const QChar a = term[termOffsets[i]];
+            const QChar b = name[offsets[start + i]];
+            if (a == b || a == needle[i] || b == needle[i])
+                continue;
+            // Plain digits (including full-width) bridge different styles.
+            // Preserve explicitly typed positions and distinct traditional
+            // characters, even if the two share a plain spelling.
+            if (chinese && pinyin::isHan(needle[i].unicode()))
+                return true;
+            if ((scriptDigit(a) >= 0 && (scriptDigit(b) >= 0 || circled(b) >= 0))
+                || (scriptDigit(b) >= 0 && circled(a) >= 0))
+                return true;
+        }
+        return false;
+    };
     const auto splitsNumber = [&](qsizetype at, QChar edge) {
         if (!insideNumber(folded, at))
             return false;
@@ -226,7 +313,7 @@ std::optional<std::pair<qsizetype, qsizetype>> span(QStringView name, QStringVie
     };
     for (auto start = folded.indexOf(needle); start >= 0; start = folded.indexOf(needle, start + 1)) {
         auto end = start + needle.size();
-        if (splitsNumber(start, term.front()) || splitsNumber(end, term.back()))
+        if (splitsNumber(start, term.front()) || splitsNumber(end, term.back()) || conflicts(start))
             continue;
         const auto first = offsets[start];
         while (end < folded.size() && offsets[end] == offsets[end - 1])

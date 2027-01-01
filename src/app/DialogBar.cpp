@@ -1607,6 +1607,7 @@ void DialogBar::search()
     request.preferredFolders = m_preferredFolders;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
+    request.matchChineseVariants = m_matchChineseVariants;
     request.fuzzyMode = m_fuzzyMode;
     if (m_recordHistory && m_history) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -1652,7 +1653,8 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
         apps && (m_kind == filedialog::Kind::Open || m_kind == filedialog::Kind::Legacy) && !foldersOnly() && !named.named()
         && m_extensions.contains(u"exe"_s)) {
         dialogbar::AppPrograms programs
-            = dialogbar::appPrograms(*apps, named.words, m_extensions, m_fuzzyMode, kAppProgramsShown, m_scopeFolder);
+            = dialogbar::appPrograms(*apps, named.words, m_extensions, m_fuzzyMode, kAppProgramsShown, m_scopeFolder,
+                m_matchChineseVariants);
         for (qsizetype i = programs.rows.size() - 1; i >= 0; --i) {
             SearchResult& program = programs.rows[i];
             const QFileInfo file(program.path);
@@ -1750,7 +1752,7 @@ void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList&
     m_approximation = approximation;
     m_appPrograms = appPrograms;
     m_tags = std::move(tags);
-    m_results.assign(std::move(rows), highlights, fuzzyHighlights);
+    m_results.assign(std::move(rows), highlights, fuzzyHighlights, m_matchChineseVariants);
     emit resultsReplaced();
     if (m_preview && m_preview->isOpen())
         QMetaObject::invokeMethod(this, &DialogBar::followPreview, Qt::QueuedConnection);

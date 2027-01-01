@@ -474,6 +474,14 @@ void SettingsEditor::setSearchSystem(bool on)
     commit();
 }
 
+void SettingsEditor::setMatchChineseVariants(bool on)
+{
+    if (m_settings.matchChineseVariants == on)
+        return;
+    m_settings.matchChineseVariants = on;
+    commit();
+}
+
 void SettingsEditor::setRegexMode(bool on)
 {
     if (m_settings.regexMode == on)

@@ -725,6 +725,17 @@ void Launcher::setSearchKinds(bool apps, bool places)
         m_shownStale = true;
 }
 
+void Launcher::setMatchChineseVariants(bool on)
+{
+    if (m_matchChineseVariants == on)
+        return;
+    m_matchChineseVariants = on;
+    if (m_window && m_window->isVisible())
+        search();
+    else
+        m_shownStale = true;
+}
+
 void Launcher::setRegexMode(bool on)
 {
     if (on == m_regexMode)

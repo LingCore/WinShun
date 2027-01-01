@@ -437,6 +437,7 @@ void App::applyDialogs()
     if (m_dialogBar) {
         m_dialogBar->setRecordHistory(m_settings.recordHistory);
         m_dialogBar->setFuzzyMode(m_settings.fuzzyMode);
+        m_dialogBar->setMatchChineseVariants(m_settings.matchChineseVariants);
         m_dialogBar->setPreferredFolders(m_settings.preferredFolders);
         m_dialogBar->setApps(m_apps.get());
         m_dialogBar->setExcludedFiles(m_settings.excludedTypes, m_settings.excludedFileNames);

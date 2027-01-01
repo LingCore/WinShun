@@ -290,13 +290,13 @@ struct AppPrograms {
     QStringList names;
 };
 inline AppPrograms appPrograms(const AppList& apps, const QString& words, const QStringList& extensions, FuzzyMode fuzzy, int most,
-    const QString& onlyIn = {})
+    const QString& onlyIn = {}, bool matchChineseVariants = false)
 {
     AppPrograms found;
     if (words.trimmed().isEmpty() || extensions.isEmpty() || most <= 0)
         return found;
     const ParsedQuery query = parseQuery(words);
-    const NameMatcher matcher(query);
+    const NameMatcher matcher(query, false, NameMatcher::spellingFor(matchChineseVariants));
     QString scope = pathtext::pathKey(suggestionPath(onlyIn));
     if (!scope.isEmpty() && !scope.endsWith(u'\\'))
         scope += u'\\';

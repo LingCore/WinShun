@@ -3107,11 +3107,16 @@ int runResults(const QStringList& args)
     const bool latin = args.contains(u"--latin-names"_s);
     const bool numbered = args.contains(u"--numbered-names"_s);
     const bool kanaNames = args.contains(u"--kana-names"_s);
-    const bool namePreview = latin || numbered || kanaNames;
+    const bool chinese = args.contains(u"--chinese-names"_s);
+    const bool namePreview = latin || numbered || kanaNames || chinese;
     QStringList names;
     QStringList highlights;
     QString parent;
-    if (kanaNames) {
+    if (chinese) {
+        names = {u"图书馆"_s, u"圖書館"_s, u"图書館"_s, u"H₂O"_s, u"m²"_s, u"圖書館 H₂O"_s, u"装订 m²"_s, u"附录"_s};
+        highlights = {u"图书馆"_s, u"h2o"_s, u"m2"_s};
+        parent = u"F:\\資料\\圖書館\\"_s;
+    } else if (kanaNames) {
         names = {u"がいど"_s, u"ガイド"_s, u"ｶﾞｲﾄﾞ"_s, u"か\u3099いと\u3099"_s, u"旅ガイド"_s,
             u"東京がいど"_s, u"旅行ｶﾞｲﾄﾞ"_s, u"ガイドブック"_s};
         highlights = {u"がいど"_s};
@@ -3140,7 +3145,7 @@ int runResults(const QStringList& args)
         row.modified = static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch() - 86400);
         rows.push_back(row);
     }
-    results.assign(std::move(rows), highlights);
+    results.assign(std::move(rows), highlights, {}, chinese);
     engine.rootContext()->setContextProperty(u"previewResults"_s, &results);
     QString qml = uR"(
         import QtQuick
@@ -3233,6 +3238,23 @@ int runResults(const QStringList& args)
         if (!title || title->property("truncated").toBool() || !title->property("text").toString().contains(u"１０")) {
             qWarning("preview: the full-width 10 is not fully visible");
             saved = false;
+        }
+    }
+    if (chinese) {
+        // At the folder minimum the two hits might not fit together.
+        // The first one still fits, just as it does by itself in row 1.
+        auto* row = visualNamed(window->contentItem(), u"metadataRow-5"_s);
+        auto* title = row ? visualNamed(row, u"resultTitle"_s) : nullptr;
+        if (!title || title->property("truncated").toBool() || !title->property("text").toString().contains(u"圖書館")) {
+            qWarning("preview: the first hit in a multi-term name was cut");
+            saved = false;
+        }
+        for (int i = 0; i < 5; ++i) {
+            const auto span = results.data(results.index(i), ResultModel::NameMatchesRole).toList();
+            if (span.size() != 2 || span[0].toInt() != 0 || span[1].toInt() != names[i].size()) {
+                qWarning("preview: incomplete name highlight in row %d", i);
+                saved = false;
+            }
         }
     }
     if (kanaNames) {

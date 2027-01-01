@@ -644,7 +644,7 @@ bool Launcher::sortShownPanel(const QString& currentPath, bool keepRow)
         rows.push_back(*m_results.at(i));
     std::stable_sort(rows.begin(), rows.end(), less);
     const ParsedQuery parsed = ws::parseQuery(searchText(), regexTerms());
-    m_results.assign(std::move(rows), parsed.highlights, parsed.fuzzyHighlights);
+    m_results.assign(std::move(rows), parsed.highlights, parsed.fuzzyHighlights, m_matchChineseVariants);
     if (keepRow && !kept.isEmpty())
         emit panelRowRestored(m_results.indexOf(kept));
     return true;

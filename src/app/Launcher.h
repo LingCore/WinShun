@@ -1103,6 +1103,7 @@ public:
     void setSearchKinds(bool apps, bool places);
     // … and the windows that are open (Settings::searchWindows, GitHub #591).
     void setSearchWindows(bool on);
+    void setMatchChineseVariants(bool on);
     // A chip of the strip: kFoldersChip (文件夹), -1 (不限), or a kind
     // (fileTypes); in 文件 (or 文件夹) from any scope.
     static constexpr int kFoldersChip = -2;
@@ -1957,6 +1958,8 @@ private:
     FileTypes m_countedTypes; // the kinds the last count asked for was made with (onTypeCounts)
     QString m_folderKeyword = QStringLiteral("folder");
     bool m_searchApps = true;
+    bool m_matchChineseVariants = false;
+    bool m_shownChineseVariants = false;
     bool m_searchWindows = true; // with m_searchApps: the open windows too (GitHub #591)
     bool m_searchPlaces = true;
     bool m_regexMode = false;

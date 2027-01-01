@@ -326,6 +326,7 @@ bool Launcher::matchesShownRows() const
         && (!text.isEmpty() || (m_startList == m_shownStartList && m_newestFolders == m_shownNewestFolders && m_favoriteGroup == m_shownFavoriteGroup))
         && panelKey() == m_shownPanelKey
         && typingKey() == m_shownTyping && favoriteFolderKeywordKey() == m_shownFavoriteFolderKeyword
+        && m_matchChineseVariants == m_shownChineseVariants
         && regexTerms() == m_shownRegex && m_fuzzyMode == m_shownFuzzyMode
         && (m_scope != Apps || m_appsView == m_shownAppsView);
 }
@@ -533,6 +534,7 @@ void Launcher::search(bool more)
     }
 
     SearchEngine::Request request;
+    request.matchChineseVariants = m_matchChineseVariants;
     request.text = nameText();
     if (const auto files = commandFiles()) {
         request.commandPath = files->command.path;
@@ -745,7 +747,7 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     else if (m_panel && m_panelSort.key != SortKey::Rank && rows.size() >= 2)
         std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return resultColumnLess(a, b, m_panelSort); });
     m_replacingRows = true;
-    m_results.assign(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
+    m_results.assign(std::move(rows), std::move(highlights), std::move(fuzzyHighlights), m_matchChineseVariants);
     m_replacingRows = false;
     if (m_scope == Apps)
         m_appTiles.assign(m_results.items(), {});
@@ -773,6 +775,7 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     m_shownFavoriteFolderKeyword = favoriteFolderKeywordKey();
     m_shownRegex = regexTerms();
     m_shownFuzzyMode = m_fuzzyMode;
+    m_shownChineseVariants = m_matchChineseVariants;
     m_haveResults = true;
     m_shownStale = false;
     m_historyDirty = false;
@@ -849,6 +852,7 @@ bool Launcher::suggestsPaths() const
 void Launcher::searchSuggestedPaths()
 {
     SearchEngine::Request request;
+    request.matchChineseVariants = m_matchChineseVariants;
     request.text = m_keyword->words.trimmed();
     request.scope = m_keyword->suggest == u"folders" ? ws::Scope::Folders : ws::Scope::Files;
     request.kindOrder = m_kindOrder;
@@ -1049,6 +1053,7 @@ QString Launcher::contentNeedle() const
 SearchEngine::Request Launcher::contentRequest() const
 {
     SearchEngine::Request request;
+    request.matchChineseVariants = m_matchChineseVariants;
     request.text = m_scope == Content ? searchText() : contentNeedle();
     request.scope = ws::Scope::Content;
     request.regex = m_regexMode; // every word an expression, on the files' text (GitHub #295)

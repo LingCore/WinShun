@@ -830,6 +830,9 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Results/SearchSystem", QT_TRANSLATE_NOOP("AiSettings", "搜索系统设置"), "results", 1,
                     "All also finds Windows settings pages, Control Panel items and system switches (\"关蓝牙\", \"音量 30\"). Off: All finds files, folders and content only."},
         &Settings::searchSystem));
+    add(boolean({"Results/MatchChineseVariants", QT_TRANSLATE_NOOP("AiSettings", "简繁体互认"), "results", 1,
+                    "Match simplified and traditional Chinese characters in names. Quoted words and file contents stay literal."},
+        &Settings::matchChineseVariants));
     add(boolean({"Results/RegexMode", QT_TRANSLATE_NOOP("AiSettings", "正则模式"), "results", 1,
                     "Every word typed is a regular expression: on names in All and Files, on the text of files in Content (Ctrl+R in the search box toggles it). A single word can be one with regex: before it either way."},
         &Settings::regexMode));

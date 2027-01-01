@@ -471,6 +471,10 @@
         <translation>Counts on the type chips</translation>
     </message>
     <message>
+        <source>简繁体互认</source>
+        <translation>Match Simplified and Traditional Chinese</translation>
+    </message>
+    <message>
         <source>模糊匹配（FZF）</source>
         <translation>Fuzzy matching (FZF)</translation>
     </message>
@@ -11779,6 +11783,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>正则模式</source>
         <translation>Regular expressions</translation>
+    </message>
+    <message>
+        <source>简繁体互认</source>
+        <translation>Match Simplified and Traditional Chinese</translation>
+    </message>
+    <message>
+        <source>简体;繁体;简繁;繁简;中文;汉字;匹配</source>
+        <translation>simplified;traditional;Chinese;characters;match</translation>
+    </message>
+    <message>
+        <source>搜名称时，“图书馆”和“圖書館”都能找到对方</source>
+        <translation>Find 图书馆 and 圖書館 with either spelling</translation>
+    </message>
+    <message>
+        <source>只匹配名称，不转换文件内容。比如“发”也能找到“發”和“髮”。只找原字就加双引号。</source>
+        <translation>Applies to names only. For example, 发 also finds 發 and 髮. Use double quotes to keep spellings distinct.</translation>
     </message>
     <message>
         <source>模糊匹配（FZF）</source>

@@ -410,11 +410,7 @@ std::shared_ptr<const SearchAccel> buildSearchAccel(const FileIndex& index, Work
                 blocks[nextBlock++] = prevNid;
             const std::string_view nm = FileIndex::storedNameView(base + at);
             accel->nameOffsets[nid] = chunkBase + static_cast<std::uint32_t>(at);
-            if (const auto folded = namefold::alternate(nm); !folded.empty()) {
-                auto& variants = accel->variantNames[c];
-                variants.keys.append(folded);
-                variants.entries.push_back({nid, static_cast<std::uint32_t>(variants.keys.size())});
-            }
+            accel->variantNames[c].add(nid, namefold::alternate(nm));
             prevNid = nid++;
             at = static_cast<std::size_t>(nm.data() + nm.size() - base);
         }
@@ -426,25 +422,27 @@ std::shared_ptr<const SearchAccel> buildSearchAccel(const FileIndex& index, Work
 }
 
 void ensureSearchAccelNames(const FileIndex& index, const SearchAccel& accel, WorkerPool& pool,
-    bool wantPinyin, bool wantInitials)
+    bool wantPinyin, bool wantInitials, bool wantChinese = false)
 {
     // Numbers alone use program initials, syllable marks use pinyin. When
     // both are needed, keep building them in a single pass over the names.
     const auto wanted = static_cast<std::uint8_t>((wantPinyin ? SearchAccel::kLazyHan : 0)
-        | (wantInitials ? SearchAccel::kLazyPrograms : 0));
+        | (wantInitials ? SearchAccel::kLazyPrograms : 0) | (wantChinese ? SearchAccel::kLazyChinese : 0));
     if ((accel.lazyBuilt.load(std::memory_order_acquire) & wanted) == wanted)
         return;
     const std::lock_guard<std::mutex> lock(accel.lazyMutex);
     const auto missing = wanted & ~accel.lazyBuilt.load(std::memory_order_relaxed);
     if (!missing)
         return;
+    const bool buildChinese = missing & SearchAccel::kLazyChinese;
     const bool buildHan = missing & SearchAccel::kLazyHan;
     const bool buildProg = missing & SearchAccel::kLazyPrograms;
     const std::size_t chunks = accel.indexedNameChunks;
+    std::vector<SearchAccel::Variants> localChinese(buildChinese ? chunks : 0);
     std::vector<SearchAccel::HanName> localHan(buildHan ? accel.distinctHanNames : 0);
     std::vector<std::uint32_t> localProg(buildProg ? accel.distinctProgramNames : 0);
     pool.parallelFor(chunks, [&](std::size_t c) {
-        const bool han = buildHan && accel.chunkHanStart[c] != accel.chunkHanStart[c + 1];
+        const bool han = (buildHan || buildChinese) && accel.chunkHanStart[c] != accel.chunkHanStart[c + 1];
         const bool prog = buildProg && accel.chunkProgStart[c] != accel.chunkProgStart[c + 1];
         if (!han && !prog)
             return;
@@ -458,14 +456,20 @@ void ensureSearchAccelNames(const FileIndex& index, const SearchAccel& accel, Wo
             const std::string_view nm = FileIndex::storedNameView(base + at);
             const auto traits = static_cast<unsigned char>(nm.data()[-1]);
             const std::size_t extLen = traits & 0x7Fu;
-            if (han && (traits & 0x80u))
-                localHan[hanIdx++] = {nid, pinyin::masksUtf8(nm)};
+            if (han && (traits & 0x80u)) {
+                if (buildHan)
+                    localHan[hanIdx++] = {nid, pinyin::masksUtf8(nm)};
+                if (buildChinese)
+                    localChinese[c].add(nid, namefold::chineseAlternate(nm));
+            }
             if (prog && extLen == 3 && nm.size() > 4 && SearchAccel::isProgramExt(nm.substr(nm.size() - 3)))
                 localProg[progIdx++] = nid;
             ++nid;
             at = static_cast<std::size_t>(nm.data() + nm.size() - base);
         }
     });
+    if (buildChinese)
+        accel.chineseNames.swap(localChinese);
     if (buildHan)
         accel.hanNames.swap(localHan);
     if (buildProg)
@@ -1001,6 +1005,8 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
         && (matcher.singleRegexPreVerified()
             || std::ranges::all_of(litPath.terms, [](const NameMatcher::LiteralTermRef& t) { return t.text.size() >= 2; }));
     if (useChunkStream) {
+        if (std::ranges::any_of(litPath.terms, &NameMatcher::LiteralTermRef::chinese))
+            ensureSearchAccelNames(index, *accel, pool, false, false, true);
         const std::size_t chunks = accel->indexedNameChunks;
         std::vector<std::vector<std::uint32_t>> chunkHits(chunks);
         std::atomic<bool> cancelled {false};
@@ -1111,31 +1117,37 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
                 text::scanFoldedPaddedChunk(base, used, term.text, onHit, &ctx);
                 // The original byte scan misses e.g. Straße for "strasse".
                 // Count each name once across spellings and search terms.
-                const auto& variants = accel->variantNames[c];
-                if (!term.variant || variants.entries.empty())
-                    continue;
-                matches.nextSource();
-                std::size_t start = 0;
-                for (const auto [nid, end] : variants.entries) {
-                    if (budget.isExceeded())
-                        break;
-                    const auto key = std::string_view(variants.keys).substr(start, end - start);
-                    start = end;
-                    const auto pos = key.find(term.text);
-                    if (pos == std::string_view::npos || matches.contains(nid))
-                        continue;
-                    if (litPath.decides && !namefold::insideNumber(key, pos) && !namefold::insideNumber(key, pos + term.text.size())) {
-                        if (!matches.append(nid))
+                const auto scanVariants = [&](const SearchAccel::Variants& variants) {
+                    if (variants.entries.empty())
+                        return;
+                    matches.nextSource();
+                    std::size_t start = 0;
+                    for (const auto [nid, end] : variants.entries) {
+                        if (budget.isExceeded())
                             break;
-                        continue;
+                        const auto key = std::string_view(variants.keys).substr(start, end - start);
+                        start = end;
+                        const auto pos = key.find(term.text);
+                        if (pos == std::string_view::npos || matches.contains(nid))
+                            continue;
+                        if (litPath.decides && !term.verifyVariant && !namefold::insideNumber(key, pos)
+                            && !namefold::insideNumber(key, pos + term.text.size())) {
+                            if (!matches.append(nid))
+                                break;
+                            continue;
+                        }
+                        std::size_t extLen = 0;
+                        bool han = false;
+                        const auto nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
+                        const auto kind = matcher.classifyName(nm, extLen, han, &scan);
+                        if (kind != NameMatcher::NameCandidate::None && !matches.append(packId(nid, kind)))
+                            break;
                     }
-                    std::size_t extLen = 0;
-                    bool han = false;
-                    const auto nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
-                    const auto kind = matcher.classifyName(nm, extLen, han, &scan);
-                    if (kind != NameMatcher::NameCandidate::None && !matches.append(packId(nid, kind)))
-                        break;
-                }
+                };
+                if (term.variant)
+                    scanVariants(accel->variantNames[c]);
+                if (term.chinese)
+                    scanVariants(accel->chineseNames[c]);
             }
             matches.finish();
         });

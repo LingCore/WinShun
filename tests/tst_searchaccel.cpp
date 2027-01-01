@@ -186,6 +186,33 @@ private slots:
         }
     }
 
+    void chineseVariantsAreLazy()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        index.add(root, "圖書館H₂O", 0);
+        index.add(root, "图书馆H2O", 0);
+        WorkerPool pool(2);
+        QVERIFY(warmSearchAccel(index, pool));
+        std::vector<EntryId> moved;
+        std::uint64_t epoch = 0;
+        const auto accel = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(accel);
+        const auto count = [&](const QString& text, bool chinese) {
+            const NameMatcher matcher(parseQuery(text), false, NameMatcher::spellingFor(chinese));
+            bool over = false;
+            return matchDistinctNamesAccelForTest(index, matcher, 2, pool, over);
+        };
+        QCOMPARE(count(u"图书馆h"_s, false), 1u);
+        QCOMPARE(count(u"h2o"_s, true), 2u);
+        QCOMPARE(count(u"\"图书馆\""_s, true), 1u);
+        QVERIFY(accel->chineseNames.empty());
+        QCOMPARE(count(u"图书馆h2o"_s, true), 2u);
+        QVERIFY(!accel->chineseNames.empty());
+        QCOMPARE(count(u"图书馆h2o"_s, false), 1u);
+        QCOMPARE(count(u"圖書館h2o"_s, true), 2u);
+    }
+
     void searchWhileTrimming()
     {
         FileIndex index;

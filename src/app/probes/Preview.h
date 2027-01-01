@@ -28,6 +28,7 @@
 //
 //   WinShun.exe --preview-settings <folder> [--dark] [--scale 1.5] [--tree]
 //     [--corners round|square] [--page 1]: one appearance for a selected page.
+//     --chinese-names checks the name matching switch at minimum window size.
 //     [--web-form] [--compact]: exercise adding/editing web shortcuts, focus,
 //     validation and scrolling at 920x720 or the minimum 760x420 window.
 //     Add --renderer d3d11 for the GPU path (default: software).
@@ -60,7 +61,7 @@
 //
 //   WinShun.exe --preview-results <folder> [--dark] [--scale 1.5] [--size compact|standard|roomy]
 //     The real result model and rows over made-up folders, with D3D11 native
-//     text. --latin-names, --numbered-names or --kana-names [--width N] checks name highlights at 640 DIP.
+//     text. --latin-names, --numbered-names, --kana-names or --chinese-names [--width N] checks name highlights.
 //     Hint modes and local Qt modifier events. --rows-source <folder>
 //     compares a saved ResultRow.qml and IconNumber.qml from before an edit;
 //     --picked shoots rows 2 and 5 picked (the highlight of rows not current).

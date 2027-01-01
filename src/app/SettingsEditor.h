@@ -280,6 +280,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool tabEntersFavoriteFolder READ tabEntersFavoriteFolder WRITE setTabEntersFavoriteFolder NOTIFY changed FINAL)
     Q_PROPERTY(bool searchApps READ searchApps WRITE setSearchApps NOTIFY changed FINAL)
     Q_PROPERTY(bool searchWindows READ searchWindows WRITE setSearchWindows NOTIFY changed FINAL)
+    Q_PROPERTY(bool matchChineseVariants READ matchChineseVariants WRITE setMatchChineseVariants NOTIFY changed FINAL)
     Q_PROPERTY(bool searchSystem READ searchSystem WRITE setSearchSystem NOTIFY changed FINAL)
     Q_PROPERTY(bool regexMode READ regexMode WRITE setRegexMode NOTIFY changed FINAL)
     Q_PROPERTY(QString fuzzyMode READ fuzzyMode WRITE setFuzzyMode NOTIFY changed FINAL) // off | fallback | on
@@ -1169,6 +1170,8 @@ public:
     void setSearchWindows(bool on);
     bool searchSystem() const { return m_settings.searchSystem; }
     void setSearchSystem(bool on);
+    bool matchChineseVariants() const { return m_settings.matchChineseVariants; }
+    void setMatchChineseVariants(bool on);
     bool regexMode() const { return m_settings.regexMode; }
     void setRegexMode(bool on);
     QString fuzzyMode() const { return m_settings.fuzzyMode; }

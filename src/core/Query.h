@@ -242,7 +242,11 @@ public:
     // `autoFuzzy`: enables FZF subsequence fallback on eligible unquoted plain
     // terms (>=3 chars, passing fuzzy::passesAutoThreshold). Off by default so
     // Everything IPC, QuickFilters and existing callers stay strictly deterministic.
-    enum class Spelling { Flexible, Literal };
+    enum class Spelling { Flexible, Literal, Chinese };
+    static constexpr Spelling spellingFor(bool matchChineseVariants) noexcept
+    {
+        return matchChineseVariants ? Spelling::Chinese : Spelling::Flexible;
+    }
     explicit NameMatcher(const ParsedQuery& query, bool autoFuzzy = false, Spelling spelling = Spelling::Flexible);
 
     // Which terms the folders of an index hold, kept while one search looks
@@ -315,6 +319,8 @@ public:
         const pinyin::Matcher* pinyin = nullptr; // non-null when valid()
         bool initials = false;
         bool variant = false; // also scan the alternate spellings
+        bool chinese = false;
+        bool verifyVariant = false; // both the query and the name changed spelling
     };
     struct LiteralFastPath {
         enum class Mode : std::uint8_t { None, Required, AnyOf };
@@ -331,6 +337,7 @@ public:
         bool hasInitials = false;
         bool hasSyllableMarks = false;
         bool checkVariants = false;
+        bool chinese = false;
         std::string termText;
         std::string fullKey; // canonical key for classifyName() equivalence
     };
@@ -388,6 +395,7 @@ private:
     bool m_suffixQuery = false;
     bool m_hasFuzzy = false;
     bool m_filesOnly = false; // ParsedQuery::filesOnly
+    bool m_chinese = false;
     std::shared_ptr<const HiddenFolders> m_hidden;
     EntryFilter m_filter;
     std::vector<NameMatcher> m_alternatives;

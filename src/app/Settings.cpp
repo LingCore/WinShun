@@ -1373,6 +1373,7 @@ void Settings::load()
     searchApps = readOrDefault(s, u"Results/SearchApps"_s, d.searchApps);
     searchWindows = readOrDefault(s, u"Results/SearchWindows"_s, d.searchWindows);
     searchSystem = readOrDefault(s, u"Results/SearchSystem"_s, d.searchSystem);
+    matchChineseVariants = readOrDefault(s, u"Results/MatchChineseVariants"_s, d.matchChineseVariants);
     regexMode = readOrDefault(s, u"Results/RegexMode"_s, d.regexMode);
     fuzzyMode = readOrDefault(s, u"Results/FuzzyMode"_s, d.fuzzyMode).trimmed().toLower();
     if (fuzzyMode != u"off" && fuzzyMode != u"fallback" && fuzzyMode != u"on")
@@ -2003,6 +2004,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/SearchApps"_s, searchApps);
     s.setValue(u"Results/SearchWindows"_s, searchWindows);
     s.setValue(u"Results/SearchSystem"_s, searchSystem);
+    s.setValue(u"Results/MatchChineseVariants"_s, matchChineseVariants);
     s.setValue(u"Results/RegexMode"_s, regexMode);
     s.setValue(u"Results/FuzzyMode"_s, fuzzyMode);
     s.setValue(u"Results/Sort"_s, sort);

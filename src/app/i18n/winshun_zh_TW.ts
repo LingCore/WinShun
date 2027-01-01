@@ -471,6 +471,10 @@
         <translation>類型標籤顯示數量</translation>
     </message>
     <message>
+        <source>简繁体互认</source>
+        <translation>簡繁體互認</translation>
+    </message>
+    <message>
         <source>模糊匹配（FZF）</source>
         <translation>模糊匹配（FZF）</translation>
     </message>
@@ -11749,6 +11753,22 @@
     <message>
         <source>正则模式</source>
         <translation>正則模式</translation>
+    </message>
+    <message>
+        <source>简繁体互认</source>
+        <translation>簡繁體互認</translation>
+    </message>
+    <message>
+        <source>简体;繁体;简繁;繁简;中文;汉字;匹配</source>
+        <translation>簡體;繁體;簡繁;繁簡;中文;漢字;比對</translation>
+    </message>
+    <message>
+        <source>搜名称时，“图书馆”和“圖書館”都能找到对方</source>
+        <translation>搜尋名稱時，「圖書館」和「图书馆」可以互相找到</translation>
+    </message>
+    <message>
+        <source>只匹配名称，不转换文件内容。比如“发”也能找到“發”和“髮”。只找原字就加双引号。</source>
+        <translation>只比對名稱，不轉換檔案內容。例如「发」也會找到「發」和「髮」。只找原字請加上雙引號。</translation>
     </message>
     <message>
         <source>模糊匹配（FZF）</source>

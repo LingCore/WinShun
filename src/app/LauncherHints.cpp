@@ -547,6 +547,7 @@ void Launcher::searchLeftOut(const QString& kind)
         m_unconfirmed.clear();
     }
     SearchEngine::Request request;
+    request.matchChineseVariants = m_matchChineseVariants;
     request.rankBy = rankBy();
     request.preferredTypes = m_preferredTypes;
     request.preferredFolders = m_preferredFolders;

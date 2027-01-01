@@ -1484,7 +1484,7 @@ std::vector<ParsedQuery> homophoneQueries(const ParsedQuery& query)
     std::vector<Spoken> spoken;
     for (std::size_t i = 0; i < query.terms.size(); ++i) {
         const QueryTerm& t = query.terms[i];
-        if (t.negated || t.wildcard || t.text.empty())
+        if (t.negated || t.quoted || t.wildcard || t.text.empty())
             continue;
         std::vector<QStringList> pieces;
         QString run;
@@ -1589,6 +1589,7 @@ std::vector<ParsedQuery> parseConditions(const QStringList& texts)
 
 NameMatcher::NameMatcher(const ParsedQuery& query, bool autoFuzzy, Spelling spelling)
     : m_filesOnly(query.filesOnly)
+    , m_chinese(spelling == Spelling::Chinese)
     , m_hidden(query.hiddenFolders)
     , m_extensions(query.extensions)
     , m_excluded(query.excludedExtensions)
@@ -1625,11 +1626,11 @@ NameMatcher::NameMatcher(const ParsedQuery& query, bool autoFuzzy, Spelling spel
                });
         if (explicitFuzzy || termAutoFuzzy)
             m_hasFuzzy = true;
-        const bool flexible = spelling == Spelling::Flexible && !t.quoted && !t.regex && !t.wildcard && !explicitFuzzy;
+        const bool flexible = spelling != Spelling::Literal && !t.quoted && !t.regex && !t.wildcard && !explicitFuzzy;
         if (flexible && !text.empty())
-            p.folded = namefold::queryKey(text);
+            p.folded = namefold::queryKey(text, m_chinese);
         for (const std::string& segment : t.ancestors)
-            p.folders.push_back({pinyin::Matcher(segment), flexible ? namefold::queryKey(segment) : std::string()});
+            p.folders.push_back({pinyin::Matcher(segment), flexible ? namefold::queryKey(segment, m_chinese) : std::string()});
         m_positive.push_back(std::move(p));
     }
     // Longest term first: it rejects the most names before the others are tried.
@@ -1835,7 +1836,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
                 covered += t.text.size();
                 ++literalNameTerms;
                 nonDeferredInName = true;
-            } else if (const int variant = namefold::score(name, t.text, p.folded); variant >= 0) {
+            } else if (const int variant = namefold::score(name, t.text, p.folded, m_chinese); variant >= 0) {
                 score += variant;
                 ++literalNameTerms;
                 nonDeferredInName = true;
@@ -1987,11 +1988,11 @@ namespace {
 
 // `pinyin` is null for exclusions, which stay literal.
 bool folderMatches(std::string_view folder, bool han, const std::string& segment, const pinyin::Matcher* pinyin,
-    bool padded, std::string_view folded)
+    bool padded, std::string_view folded, bool chinese)
 {
     if ((padded ? findPlain<true>(folder, segment, folded) : findPlain<false>(folder, segment, folded)) != text::npos)
         return true;
-    return namefold::score(folder, segment, folded) >= 0 || (han && pinyin && pinyin->valid() && pinyin->findUtf8(folder));
+    return namefold::score(folder, segment, folded, chinese) >= 0 || (han && pinyin && pinyin->valid() && pinyin->findUtf8(folder));
 }
 
 } // namespace
@@ -2002,7 +2003,7 @@ std::uint64_t NameMatcher::termsInFolder(std::string_view name, bool han, bool p
     for (std::uint64_t left = m_folderTerms; left != 0; left &= left - 1) {
         const auto i = static_cast<std::size_t>(std::countr_zero(left));
         const auto& p = m_positive[i];
-        if (folderMatches(name, han, p.term.text, &p.pinyin, padded, p.folded))
+        if (folderMatches(name, han, p.term.text, &p.pinyin, padded, p.folded, m_chinese))
             terms |= std::uint64_t {1} << i;
     }
     return terms;
@@ -2192,7 +2193,7 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
                 const auto* alias = index.findDisplayName(cur);
                 const auto matches = [&](std::string_view text, bool han) {
                     return folderMatches(text, han, segments[k], folders ? &folders[k].pinyin : nullptr, true,
-                        folders ? std::string_view(folders[k].folded) : std::string_view());
+                        folders ? std::string_view(folders[k].folded) : std::string_view(), m_chinese);
                 };
                 if (matches(index.name(folder), folder.flags & EntryFlag::Han) || (alias && matches(alias->name, alias->hasHan)))
                     --j;
@@ -2239,7 +2240,7 @@ NameMatcher::NameCandidate NameMatcher::classifyName(
                 return NameCandidate::FuzzyOnly;
         } else {
             const bool normal = findPlain<true>(name, p.term.text, p.folded) != text::npos
-                || namefold::score(name, p.term.text, p.folded) >= 0
+                || namefold::score(name, p.term.text, p.folded, m_chinese) >= 0
                 || (han && p.pinyin.valid() && p.pinyin.findUtf8(name))
                 || (p.initials && programInitials(name, fileExtLength, p.term.text));
             if (normal) {
@@ -2266,7 +2267,7 @@ NameMatcher::NameCandidate NameMatcher::classifyName(
         // positive term present in the name suffices for Pass 1.
         for (const Positive& p : m_positive) {
             if (findPlain<true>(name, p.term.text, p.folded) != text::npos
-                || namefold::score(name, p.term.text, p.folded) >= 0
+                || namefold::score(name, p.term.text, p.folded, m_chinese) >= 0
                 || (han && p.pinyin.valid() && p.pinyin.findUtf8(name))
                 || (p.initials && programInitials(name, fileExtLength, p.term.text)))
                 return NameCandidate::Normal;
@@ -2347,7 +2348,7 @@ NameMatcher::PreScoredName NameMatcher::preScoreName(
         return out;
     }
 
-    if (const int variant = namefold::score(name, t, p.folded); variant >= 0) {
+    if (const int variant = namefold::score(name, t, p.folded, m_chinese); variant >= 0) {
         out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : variant;
         out.dirScore = m_filesOnly ? -1 : variant;
         return out;
@@ -2422,11 +2423,13 @@ NameMatcher::LiteralFastPath NameMatcher::literalFastPath() const
 {
     LiteralFastPath out;
     const auto addPlain = [&](const Positive& p) {
-        out.terms.push_back({p.term.text, p.pinyin.valid() ? &p.pinyin : nullptr, p.initials, p.folded == p.term.text});
+        const bool chinese = m_chinese && pinyin::hasHan(p.folded);
+        const bool canonical = p.folded == p.term.text;
+        out.terms.push_back({p.term.text, p.pinyin.valid() ? &p.pinyin : nullptr, p.initials, canonical, canonical && chinese});
         if (kana::canTakeMark(p.folded))
             out.decides = false; // check for a following voicing mark in the original name
         if (!p.folded.empty() && p.folded != p.term.text) {
-            out.terms.push_back({p.folded, nullptr, false, true});
+            out.terms.push_back({p.folded, nullptr, false, true, chinese, true});
             if (namefold::hasCircle(p.term.text))
                 out.decides = false; // e.g. ① must not pick up the 1 in 2021
         }
@@ -2516,7 +2519,7 @@ NameMatcher::CacheSignature NameMatcher::cacheSignature() const
     for (const Positive& p : m_positive) {
         const std::uint8_t flags = static_cast<std::uint8_t>(
             (p.term.wildcard ? 1 : 0) | (p.term.regex ? 2 : 0) | (p.explicitFuzzy ? 4 : 0) | (p.autoFuzzy ? 8 : 0)
-            | (p.folded.empty() ? 0 : 16));
+            | (p.folded.empty() ? 0 : 16) | (m_chinese ? 32 : 0));
         key.push_back(static_cast<char>(flags));
         if (p.term.regex) {
             const QByteArray pat = p.term.expression.pattern().toUtf8();
@@ -2551,6 +2554,7 @@ NameMatcher::CacheSignature NameMatcher::cacheSignature() const
         sig.hasInitials = p.initials;
         sig.hasSyllableMarks = p.pinyin.hasSyllableMarks();
         sig.checkVariants = !p.folded.empty();
+        sig.chinese = m_chinese;
     }
     return sig;
 }
@@ -2570,7 +2574,7 @@ bool NameMatcher::canNarrowFrom(const CacheSignature& cached) const noexcept
         return false;
     if (p.initials && !cached.hasInitials)
         return false;
-    if (!p.folded.empty() && !cached.checkVariants)
+    if (m_chinese != cached.chinese || (!p.folded.empty() && !cached.checkVariants))
         return false;
     return true;
 }
@@ -2630,7 +2634,7 @@ NameMatcher::MatchResult NameMatcher::matchPathDetailed(const QString& fullPath,
                 const auto k = static_cast<std::size_t>(j);
                 const std::string folder = wtf8::fromUtf16(wtf8::view(*it));
                 if (folderMatches(folder, pinyin::hasHan(folder), segments[k], folders ? &folders[k].pinyin : nullptr,
-                        false, folders ? std::string_view(folders[k].folded) : std::string_view()))
+                        false, folders ? std::string_view(folders[k].folded) : std::string_view(), m_chinese))
                     --j;
             }
             return j < 0;

@@ -1347,6 +1347,25 @@ int runSettings(const QStringList& args)
     QMetaObject::invokeMethod(window, "loadAllPages");
     settle(window);
 
+    if (args.contains(u"--chinese-names"_s)) {
+        window->resize(window->minimumWidth(), window->minimumHeight());
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("resultsPage")), Q_ARG(QVariant, 1));
+        settle(window);
+        auto* toggle = visualNamed(window->contentItem(), u"chineseVariantsSwitch"_s);
+        auto* flick = qobject_cast<QQuickItem*>(named(window, "flick"));
+        auto* content = flick ? qvariant_cast<QQuickItem*>(flick->property("contentItem")) : nullptr;
+        if (!toggle || !toggle->isVisible() || !content || toggle->property("checked").toBool())
+            return finish(window, false);
+        const auto center = toggle->mapToItem(content, toggle->boundingRect().center());
+        flick->setProperty("contentY", std::max(0.0, center.y() - flick->height() / 2));
+        settle(window);
+        const bool off = saveGrab(window, out.filePath(u"off.png"_s));
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
+        settle(window);
+        return finish(window, off && editor->matchChineseVariants() && toggle->property("checked").toBool()
+                && saveGrab(window, out.filePath(u"on.png"_s)));
+    }
+
     // --reveal-recorder checks the local shortcut and conflict message at minimum size.
     const bool revealKey = args.contains(u"--reveal-recorder"_s);
     if (revealKey || args.contains(u"--dialog-jump-recorder"_s)) {
