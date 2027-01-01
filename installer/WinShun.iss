@@ -1610,7 +1610,7 @@ begin
   Left := TStringList.Create;
   try
     RemoveAsideFiles(ExpandConstant('{app}')); // an earlier Setup's, let go by now
-    Since := GetTickCount64();
+    Since := -1;
     repeat
       Log('Preparing to replace files: closing WinShun');
       // The installed copy if there is one; a portable copy is ended.
@@ -1637,6 +1637,10 @@ begin
         Allowed := 90000
       else
         Allowed := 4000;
+      // Closing the app and stopping its helpers can take longer than the
+      // grace period. Start it at the first lock check, once per attempt.
+      if Since < 0 then
+        Since := GetTickCount64();
       Waited := GetTickCount64() - Since;
       if (Waited >= Allowed) or ((Holders <> '') and not HoldersOwn) then
       begin
@@ -1666,7 +1670,7 @@ begin
         Programs := '';
       if SuppressibleMsgBox(FmtMessage(CustomMessage('FilesStuck'), [LinesOf(Left), Programs]), mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
         break;
-      Since := GetTickCount64(); // asked to try again: the wait from the start
+      Since := -1; // Retry gets its own grace period
     until False;
     if Left.Count > 0 then
     begin

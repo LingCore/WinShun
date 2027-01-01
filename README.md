@@ -237,6 +237,7 @@ winget install LingCore.WinShun
 - **名称搜索**（#938）。输入 `cafe`、`第10章`、`H2O` 就能找到 `Café`、`第⑩章`、`H₂O`。全半角英数和日语假名也能互搜，简繁体互认可在设置中开启。
 - **结果操作与快贴**（#935、#936、#937）。行尾可加「重命名」「属性」，打开所在位置可另设备用键。隐藏剪贴板搜索框后，单按 `1`–`9` 就能粘贴。
 - **插件库**。可筛选免费插件，安装前能看到收费和试用说明。免费插件改为含付费功能时，更新前会请你确认。
+- **安装升级**。关闭程序较慢时，安装器遇到短暂的文件占用也会等待并重试。
 
 详见 [0.99.41 发布说明](docs/release-notes/v0.99.41.md)。
 
@@ -562,6 +563,7 @@ Standard and portable packages install enhanced text recognition on demand. Open
 - **Name search** (#938). Type `cafe`, `Chapter10` or `H2O` to find `Café`, `Chapter⑩` or `H₂O`. Search across character widths and Japanese kana, with optional Simplified and Traditional Chinese matching.
 - **Result actions and quick paste** (#935, #936, #937). Add Rename and Properties to result rows or set a second shortcut for Show in folder. Hide the clipboard search box to paste with `1`–`9` alone.
 - **Plugin library**. Filter for free plugins and see pricing and trial terms before installing. WinShun asks before updating a free plugin that adds paid features.
+- **Upgrades**. Setup retries temporary file locks even after a slow shutdown.
 
 See the [0.99.41 release notes](docs/release-notes/v0.99.41.md).
 
