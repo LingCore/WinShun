@@ -5969,12 +5969,12 @@ Window {
                         letterJumpRow: letterJumpRow,
                         queryHistoryKeysRow: queryHistoryKeysRow
                     })
-                    recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRecorder.recording
-                                     || terminalRecorder.recording || programsRow.activeRecorder !== null
+                    recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRow.recording
+                                     || terminalHotkeyRow.recording || programsRow.activeRecorder !== null
                     onResetForReopen: {
                         previewHotkeyRecorder.stop()
-                        openHotkeyRecorder.stop()
-                        terminalRecorder.stop()
+                        openHotkeyRow.stop()
+                        terminalHotkeyRow.stop()
                         programsRow.activeRecorder?.stop()
                         fileTypesSection.resetForReopen()
                         quickFiltersSection.resetForReopen()
@@ -6769,30 +6769,15 @@ Window {
                     }
                 }
 
-                SettingRow {
+                ResultHotkeyRow {
                     id: openHotkeyRow
                     title: qsTr("打开结果的备用键")
                     keywords: qsTr("打开;回车;Enter;备用;左手;快捷键;空格;open;shortcut").split(";")
-                    values: [window.editor.openHotkey]
                     tip: qsTr("除 Enter 外再设一个打开结果的键，如 Alt+Q 或 F1（Enter 照常可用，空格不可选）。Backspace 清除，Esc 取消。")
-
-                    HotkeyRecorder {
-                        id: openHotkeyRecorder
-                        objectName: "openHotkeyRecorder"
-                        hotkey: window.editor.openHotkey
-                        previewShortcut: true
-                        placeholder: qsTr("未设置")
-                        onRecorded: (hotkey) => window.editor.openHotkey = hotkey
-                    }
-
-                    bodyShown: window.editor.openHotkeyError.length > 0
-                    body: Text {
-                        width: parent.width
-                        text: window.editor.openHotkeyError
-                        color: Theme.danger
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
+                    recorderName: "openHotkeyRecorder"
+                    hotkey: window.editor.openHotkey
+                    error: window.editor.openHotkeyError
+                    onRecorded: key => window.editor.openHotkey = key
                 }
 
                 SettingRow {
@@ -6850,19 +6835,14 @@ Window {
                     ]
                 }
 
-                SettingRow {
+                ResultHotkeyRow {
+                    id: terminalHotkeyRow
                     title: qsTr("打开终端的快捷键")
                     keywords: ["terminal", "hotkey"]
-                    values: [window.editor.terminalHotkey]
                     tip: qsTr("选中文件时在其所在文件夹打开，选中文件夹时直接打开")
-                    HotkeyRecorder {
-                        id: terminalRecorder
-                        objectName: "terminalRecorder"
-                        hotkey: window.editor.terminalHotkey
-                        previewShortcut: true
-                        placeholder: qsTr("未设置")
-                        onRecorded: key => window.editor.setFileActionKey(-1, key)
-                    }
+                    recorderName: "terminalRecorder"
+                    hotkey: window.editor.terminalHotkey
+                    onRecorded: key => window.editor.setFileActionKey(-1, key)
                 }
 
                 SettingRow {
