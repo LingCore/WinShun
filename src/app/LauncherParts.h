@@ -107,5 +107,10 @@ static constexpr int kProgramAction = 10000;
 bool isDeletablePath(const SearchResult& r);
 
 bool recyclable(const SearchResult& r);
+bool renamable(const SearchResult& r);
+bool aliasable(const SearchResult& r);
+// The file or folder path whose Windows Properties sheet can be shown for `r`;
+// empty when `r` has none (missing, offline, places, web, windows, non-file plugins).
+QString propertiesPath(const SearchResult& r);
 
 } // namespace ws::launcherparts

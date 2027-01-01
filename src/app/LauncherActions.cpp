@@ -202,6 +202,32 @@ void Launcher::copyText(const QString& text, bool secret)
         shell::copyText(text, secret);
 }
 
+void Launcher::openProperties(const QStringList& paths, const QString& fallbackName)
+{
+    if (paths.isEmpty())
+        return;
+    if (m_propertiesOpener) {
+        if (m_propertiesOpener(paths))
+            emit dismissRequested();
+        else
+            flash(fallbackName.isEmpty() ? tr("无法打开属性") : tr("无法打开“%1”的属性").arg(fallbackName));
+        return;
+    }
+    // From the event loop, not from inside the click's signal handler:
+    // IContextMenu / ShellExecuteEx may pump messages while setting up the sheet.
+    // Hide the launcher first (as runSystemMenu does for 属性) so the sheet
+    // comes straight to the front without the launcher fading over it.
+    QMetaObject::invokeMethod(this, [self = QPointer(this), paths, fallbackName] {
+        if (!self)
+            return;
+        emit self->dismissRequested();
+        if (!shellcontext::showProperties(paths)) {
+            const QString name = fallbackName.isEmpty() ? tr("属性") : tr("“%1”的属性").arg(fallbackName);
+            emit self->openFailed(name);
+        }
+    }, Qt::QueuedConnection);
+}
+
 void Launcher::recycleFiles(const QStringList& files, std::function<void(bool)> done)
 {
     const QStringList prepared = shell::prepareRecyclePaths(files);
@@ -554,7 +580,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     if (action == Alternate && !trayProgram)
         action = Open; // Shift+Enter: plugin row's third action, or launch a new instance of a tray app (GitHub #859)
     // A favorite app uninstalled, a place gone with an update of Windows.
-    if (r.missing && r.isApp() && (action == Open || action == RunAsAdmin || action == Reveal || action == CopyItem)) {
+    if (r.missing && r.isApp() && (action == Open || action == RunAsAdmin || action == Reveal || action == CopyItem || action == Properties)) {
         flash(tr("“%1” 已不存在；右键可从收藏夹移除").arg(r.name));
         return;
     }
@@ -589,7 +615,8 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     }
     const bool needsFile
         = action == Open || action == Reveal || action == RunAsAdmin || action == Recycle
-        || action == OpenTerminal || action == OpenTerminalAdmin || action == OpenWithProgram;
+        || action == OpenTerminal || action == OpenTerminalAdmin || action == OpenWithProgram
+        || action == Properties;
     const std::wstring sourcePath = r.path.toStdWString();
     const auto distro = unc::wslDistribution(sourcePath);
     if (needsFile && !distro.empty() && !fileChecked) {
@@ -744,6 +771,9 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     case PasteInto:
         pasteInto(r);
         break;
+    case Properties:
+        openProperties({r.path}, r.name);
+        break;
     case EditWebShortcuts:
     case AddFavorite:
     case RemoveFavorite:
@@ -835,6 +865,13 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
         flash(tr("常用应用里不再显示“%1”，可在设置里恢复").arg(app.name));
         break;
     }
+    case Properties:
+        if (app.target.isEmpty() || !QFileInfo::exists(app.target)) {
+            flash(tr("“%1”没有可以查看的属性").arg(app.name));
+            return;
+        }
+        openProperties({app.target}, app.name);
+        break;
     case CloseWindow:
     case Recycle: // apps are uninstalled in Windows Settings
     case EditWebShortcuts:
@@ -984,6 +1021,7 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
     case OpenTerminalAdmin:
     case SwitchOn:
     case SwitchOff:
+    case Properties:
         break;
     }
 }
@@ -1149,6 +1187,7 @@ void Launcher::performWeb(const SearchResult& web, Action action)
     case SetHotkey:
     case OpenTerminal:
     case OpenTerminalAdmin:
+    case Properties:
         break;
     }
 }
@@ -1233,7 +1272,7 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         action = Open;
     // Not for copying, as for one row: the files go to the clipboard as they
     // are, and Explorer finds out on pasting.
-    if (!found && (action == Open || action == RunAsAdmin || action == Reveal || action == Recycle)) {
+    if (!found && (action == Open || action == RunAsAdmin || action == Reveal || action == Recycle || action == Properties)) {
         // Files on servers asked about off the UI thread first, each server
         // once (see perform); the action once they answered.
         QStringList network;
@@ -1244,7 +1283,7 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
             // shown (its shortcut starts it as it is).
             const QString path = r.isPlugin() ? plugin::fileOf(r)
                 : !r.isApp()                  ? r.path
-                : action == Reveal            ? r.target
+                : (action == Reveal || action == Properties) ? r.target
                                               : QString();
             if (!onServer(path))
                 elsewhere = true;
@@ -1490,6 +1529,26 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
             return;
         }
         recycleFiles(paths, [this, files](bool ok) { onRecycledMany(files, ok); });
+        break;
+    }
+    case Properties: {
+        QStringList paths;
+        QSet<QString> seen;
+        for (const SearchResult& r : items) {
+            const QString path = propertiesPath(r);
+            if (path.isEmpty())
+                continue;
+            const QString key = pathtext::pathKey(path);
+            if (seen.contains(key) || !exists(path))
+                continue;
+            seen.insert(key);
+            paths.append(path);
+        }
+        if (paths.isEmpty()) {
+            flash(tr("选中的项目没有可以查看的属性"));
+            return;
+        }
+        openProperties(paths);
         break;
     }
     case EditWebShortcuts:

@@ -62,6 +62,11 @@ bool invokeQuietly(const QStringList& paths, std::wstring_view verb, bool shift 
 // GUI thread, as showMenu.
 bool invoke(const QStringList& paths, std::wstring_view verb, HWND owner);
 
+// Opens Windows' Properties sheet for `paths` (one item or several, even
+// across folders), owned by our hidden dialogOwner() so hiding the launcher
+// does not take the sheet down with it. On the GUI thread, as showMenu.
+bool showProperties(const QStringList& paths);
+
 // From the keyboard, the shell's menu is Shift+Menu or Ctrl+Shift+F10, and
 // Win顺's own menu the Menu key or Shift+F10. Qt tells the launcher of the
 // Menu key and of Shift+F10 only as a context-menu event, which does not say

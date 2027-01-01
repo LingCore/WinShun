@@ -69,6 +69,7 @@ QtObject {
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+X", text: qsTr("剪切文件，到目标文件夹粘贴就移过去") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+A", text: qsTr("全选结果（搜索框里的字没全选时，先全选文字）") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "F2", text: qsTr("重命名文件或文件夹，或为应用设置别名") },
+        { where: "launcher", group: qsTr("打开与操作"), keys: "Alt+Enter", text: qsTr("打开属性") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Alt+← / →", text: qsTr("在收藏磁贴和“应用 › 收藏”里调整顺序") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Shift+F10", text: qsTr("右键菜单") },
         { where: "launcher", group: qsTr("窗口"), brief: true, keys: "Ctrl+E", text: qsTr("展开为搜索面板，或收回搜索框") },

@@ -1,5 +1,6 @@
 #include "ResultModel.h"
 #include "FolderSizes.h"
+#include "LauncherParts.h"
 #include "ResultColumns.h"
 
 #include "AppCatalog.h"
@@ -811,6 +812,12 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return !plugin::fileOf(*r).isEmpty();
     case FolderAwayRole:
         return r->isPlugin() && r->plugin ? r->plugin->subtitleAway : QString();
+    case RenamableRole:
+        return launcherparts::renamable(*r);
+    case AliasableRole:
+        return launcherparts::aliasable(*r);
+    case PropertiesAvailableRole:
+        return !launcherparts::propertiesPath(*r).isEmpty();
     default:
         return {};
     }
@@ -888,6 +895,9 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {ElsewhereRole, "elsewhere"},
         {PluginCopiesRole, "pluginCopies"},
         {FolderAwayRole, "folderAway"},
+        {RenamableRole, "renamable"},
+        {AliasableRole, "aliasable"},
+        {PropertiesAvailableRole, "propertiesAvailable"},
     };
 }
 

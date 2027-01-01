@@ -6428,7 +6428,7 @@ Window {
                 SettingRow {
                     objectName: "rowActionsRow"
                     title: qsTr("结果行按钮")
-                    keywords: qsTr("按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;delete;trash;copy;terminal;button;action").split(";")
+                    keywords: qsTr("按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;重命名;改名;属性;delete;trash;copy;terminal;button;action;rename;properties").split(";")
                     description: qsTr("拖动排序、点击增减；未显示的仍在右键菜单里")
 
                     FlatButton {

@@ -8189,6 +8189,18 @@ Send suggestions and problems on our website</translation>
         <translation>Remove from favorites</translation>
     </message>
     <message>
+        <source>重命名</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>设置别名</source>
+        <translation>Set alias</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
         <source>在终端中打开（Shift+点击以管理员身份）</source>
         <translation>Open in Terminal (Shift+click as administrator)</translation>
     </message>
@@ -8405,6 +8417,22 @@ Send suggestions and problems on our website</translation>
     <message>
         <source>加入收藏夹，已收藏的再点一次移除</source>
         <translation>Add to favorites; click again on a favorite to remove it</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>重命名文件或文件夹，或为应用设置别名</source>
+        <translation>Rename a file or folder, or set an alias for an app</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>打开 Windows 属性窗口（Alt+Enter）</source>
+        <translation>Open Windows Properties (Alt+Enter)</translation>
     </message>
     <message>
         <source>显示的按钮，从左到右；拖动调整顺序，点一下取消显示</source>
@@ -10725,8 +10753,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Row buttons</translation>
     </message>
     <message>
-        <source>按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;delete;trash;copy;terminal;button;action</source>
-        <translation>button;action;quick command;customize;order;delete;trash;recycle bin;accident;copy;path;terminal;preview;favorite;administrator</translation>
+        <source>按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;重命名;改名;属性;delete;trash;copy;terminal;button;action;rename;properties</source>
+        <translation>button;action;quick command;customize;order;delete;trash;recycle bin;accident;copy;path;terminal;preview;favorite;administrator;rename;properties</translation>
     </message>
     <message>
         <source>缩略图;预览;图片;照片;视频;PDF;thumbnail;preview</source>
@@ -14728,6 +14756,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>重命名文件或文件夹，或为应用设置别名</source>
         <translation>Rename a file or folder, or set an alias for an app</translation>
+    </message>
+    <message>
+        <source>打开属性</source>
+        <translation>Open Properties</translation>
     </message>
     <message>
         <source>在收藏磁贴和“应用 › 收藏”里调整顺序</source>
@@ -20782,6 +20814,30 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>“%1”没有可以打开的位置</source>
         <translation>“%1” has no location to open</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>“%1”的属性</source>
+        <translation>Properties of “%1”</translation>
+    </message>
+    <message>
+        <source>无法打开属性</source>
+        <translation>Could not open Properties</translation>
+    </message>
+    <message>
+        <source>无法打开“%1”的属性</source>
+        <translation>Could not open Properties for “%1”</translation>
+    </message>
+    <message>
+        <source>“%1”没有可以查看的属性</source>
+        <translation>“%1” has no Properties to show</translation>
+    </message>
+    <message>
+        <source>选中的项目没有可以查看的属性</source>
+        <translation>None of the selected items has Properties to show</translation>
     </message>
     <message>
         <source>已复制打开它的命令</source>

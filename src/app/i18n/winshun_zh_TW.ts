@@ -8171,6 +8171,18 @@
         <translation>從收藏夾移除</translation>
     </message>
     <message>
+        <source>重命名</source>
+        <translation>重新命名</translation>
+    </message>
+    <message>
+        <source>设置别名</source>
+        <translation>設定別名</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>內容</translation>
+    </message>
+    <message>
         <source>在终端中打开（Shift+点击以管理员身份）</source>
         <translation>在終端機中開啟（Shift+點選以系統管理員身分）</translation>
     </message>
@@ -8387,6 +8399,22 @@
     <message>
         <source>加入收藏夹，已收藏的再点一次移除</source>
         <translation>加入收藏夾，已收藏的再點一次移除</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重新命名</translation>
+    </message>
+    <message>
+        <source>重命名文件或文件夹，或为应用设置别名</source>
+        <translation>重新命名檔案或資料夾，或為應用設定別名</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>內容</translation>
+    </message>
+    <message>
+        <source>打开 Windows 属性窗口（Alt+Enter）</source>
+        <translation>開啟 Windows 內容視窗（Alt+Enter）</translation>
     </message>
     <message>
         <source>显示的按钮，从左到右；拖动调整顺序，点一下取消显示</source>
@@ -10696,8 +10724,8 @@
         <translation>結果行按鈕</translation>
     </message>
     <message>
-        <source>按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;delete;trash;copy;terminal;button;action</source>
-        <translation>按鈕;快捷命令;快捷按鈕;自定義;順序;刪除;垃圾桶;資源回收筒;誤刪;複製;路徑;終端機;預覽;收藏;系統管理員;delete;trash;copy;terminal;button;action</translation>
+        <source>按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;重命名;改名;属性;delete;trash;copy;terminal;button;action;rename;properties</source>
+        <translation>按鈕;快捷命令;快捷按鈕;自定義;順序;刪除;垃圾桶;資源回收筒;誤刪;複製;路徑;終端機;預覽;收藏;系統管理員;重新命名;改名;內容;屬性;delete;trash;copy;terminal;button;action;rename;properties</translation>
     </message>
     <message>
         <source>缩略图;预览;图片;照片;视频;PDF;thumbnail;preview</source>
@@ -14696,6 +14724,10 @@
     <message>
         <source>重命名文件或文件夹，或为应用设置别名</source>
         <translation>重新命名檔案或資料夾，或為應用設定別名</translation>
+    </message>
+    <message>
+        <source>打开属性</source>
+        <translation>開啟內容</translation>
     </message>
     <message>
         <source>在收藏磁贴和“应用 › 收藏”里调整顺序</source>
@@ -20664,6 +20696,30 @@
     <message>
         <source>“%1”没有可以打开的位置</source>
         <translation>「%1」沒有可以開啟的位置</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>內容</translation>
+    </message>
+    <message>
+        <source>“%1”的属性</source>
+        <translation>「%1」的內容</translation>
+    </message>
+    <message>
+        <source>无法打开属性</source>
+        <translation>無法開啟內容</translation>
+    </message>
+    <message>
+        <source>无法打开“%1”的属性</source>
+        <translation>無法開啟「%1」的內容</translation>
+    </message>
+    <message>
+        <source>“%1”没有可以查看的属性</source>
+        <translation>「%1」沒有可以檢視的內容</translation>
+    </message>
+    <message>
+        <source>选中的项目没有可以查看的属性</source>
+        <translation>選中的項目沒有可以檢視的內容</translation>
     </message>
     <message>
         <source>已复制打开它的命令</source>

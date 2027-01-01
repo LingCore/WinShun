@@ -115,6 +115,9 @@ public:
         TrayResultRole, // an app running in the notification area, with no window (SearchResult::inTray)
         PartOfSpeechRole,
         PresentationRole,
+        RenamableRole, // file or folder that can be renamed in place (launcherparts::renamable)
+        AliasableRole, // app or listed program that can be given an alias (launcherparts::aliasable)
+        PropertiesAvailableRole, // file, folder, app target, or plugin file with Windows Properties
     };
 
     explicit ResultModel(QObject* parent = nullptr);

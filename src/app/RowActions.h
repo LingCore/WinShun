@@ -19,7 +19,7 @@ struct Program {
 // has something to do for (no terminal for an app, no delete for a setting).
 // A switch's own button (its settings page) is not among them: it is all
 // such a row has.
-inline constexpr std::array<QStringView, 9> kKnown {
+inline constexpr std::array<QStringView, 11> kKnown {
     u"admin", // 以管理员身份运行: a program's row
     u"reveal", // 打开所在位置
     u"terminal", // 在终端中打开
@@ -29,6 +29,8 @@ inline constexpr std::array<QStringView, 9> kKnown {
     u"preview", // 预览, as Alt+P
     u"copyName", // 复制名称
     u"favorite", // 加入收藏夹 / 从收藏夹移除
+    u"rename", // 重命名 (or 设置别名 on an app), as F2
+    u"properties", // 属性, as Alt+Enter
 };
 
 // As before there was a choice: the first six, in this order.

@@ -302,9 +302,9 @@ private slots:
         settings.load();
         QVERIFY(settings.rowActions.isEmpty());
 
-        put(u"Results/RowActions"_s, QStringList {u"Delete"_s, u"nonsense"_s, u" preview "_s, u"delete"_s});
+        put(u"Results/RowActions"_s, QStringList {u"Delete"_s, u"nonsense"_s, u" preview "_s, u"Rename"_s, u" properties "_s, u"delete"_s});
         settings.load();
-        QCOMPARE(settings.rowActions, (QStringList {u"delete"_s, u"preview"_s}));
+        QCOMPARE(settings.rowActions, (QStringList {u"delete"_s, u"preview"_s, u"rename"_s, u"properties"_s}));
     }
 
     // #600: 文件和文件夹的顺序 has a third choice, kept as a word. A file an

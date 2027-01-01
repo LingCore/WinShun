@@ -2618,7 +2618,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
 
             // The buttons chosen and ordered in the settings (Results/RowActions):
             // only those named, left to right as named; the ones that are not
-            // there by default too.
+            // there by default too (including rename and properties, GitHub #935).
             {
                 const auto lefts = [&](const QStringList& names) {
                     QList<qreal> xs;
@@ -2629,26 +2629,151 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
                     }
                     return xs;
                 };
-                check(!shown(u"previewAction"_s) && !shown(u"copyNameAction"_s) && !shown(u"favoriteAction"_s),
+                const auto clickAction = [&](const QString& name) {
+                    QQuickItem* row = visualNamed(window->contentItem(), u"resultRow-0"_s);
+                    QQuickItem* action = row ? visualNamed(row, name) : nullptr;
+                    if (!action || !action->isVisible())
+                        return false;
+                    const QPointF at = action->mapToScene({action->width() / 2, action->height() / 2});
+                    const QPointF global = window->mapToGlobal(at);
+                    QMouseEvent move(QEvent::MouseMove, at, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                    QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(window, &move);
+                    QCoreApplication::sendEvent(window, &press);
+                    QCoreApplication::sendEvent(window, &release);
+                    settle(window);
+                    return true;
+                };
+                check(!shown(u"previewAction"_s) && !shown(u"copyNameAction"_s) && !shown(u"favoriteAction"_s)
+                        && !shown(u"renameAction"_s) && !shown(u"propertiesAction"_s),
                     u"row buttons: the ones to be chosen show without having been"_s);
-                launcher.setRowActions({u"delete"_s, u"preview"_s, u"copyPath"_s, u"favorite"_s, u"copyName"_s});
+                check(menuHasAction(0, Launcher::Properties), u"launcher: a file's menu offers Properties"_s);
+                launcher.setRowActions({u"delete"_s, u"preview"_s, u"rename"_s, u"properties"_s, u"copyPath"_s, u"favorite"_s, u"copyName"_s});
                 settle(window);
-                const QList<qreal> chosen = lefts({u"deleteAction"_s, u"previewAction"_s, u"copyPathAction"_s, u"favoriteAction"_s,
-                    u"copyNameAction"_s});
+                const QList<qreal> chosen = lefts({u"deleteAction"_s, u"previewAction"_s, u"renameAction"_s, u"propertiesAction"_s,
+                    u"copyPathAction"_s, u"favoriteAction"_s, u"copyNameAction"_s});
                 check(std::ranges::all_of(chosen, [](qreal x) { return x >= 0; }) && std::ranges::is_sorted(chosen)
                         && std::ranges::adjacent_find(chosen) == chosen.end(),
-                    u"row buttons: the chosen five do not stand in the order chosen"_s);
+                    u"row buttons: the chosen seven do not stand in the order chosen"_s);
                 check(!shown(u"terminalAction"_s), u"row buttons: one not chosen still shows"_s);
                 saveGrab(window, output.filePath(u"row-buttons-chosen.png"_s));
+
+                // Clicking rename opens renameBox in place for the file; Esc cancels it cleanly.
+                QQuickItem* renameBox = visualNamed(window->contentItem(), u"renameBox"_s);
+                check(clickAction(u"renameAction"_s) && renameBox && renameBox->isVisible()
+                        && renameBox->property("text").toString() == file.name && !renameBox->property("alias").toBool(),
+                    u"row buttons: clicking rename opens the in-place rename box for the file"_s);
+                if (renameBox && renameBox->isVisible()) {
+                    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                    QCoreApplication::sendEvent(window, &esc);
+                    settle(window);
+                }
+                check(!renameBox || !renameBox->isVisible(), u"row buttons: Esc closes the rename box"_s);
+
+                // Properties: row button, Alt+Enter, and multi-selection all dispatch through Properties.
+                const QString file1Path = QDir::toNativeSeparators(temporary.filePath(u"Notes.txt"_s));
+                const QString file2Path = QDir::toNativeSeparators(temporary.filePath(u"Notes2.txt"_s));
+                for (const QString& p : {file1Path, file2Path}) {
+                    QFile f(p);
+                    if (f.open(QIODevice::WriteOnly))
+                        f.write("notes");
+                }
+                SearchResult file1;
+                file1.name = u"Notes.txt"_s;
+                file1.path = file1Path;
+                SearchResult file2;
+                file2.name = u"Notes2.txt"_s;
+                file2.path = file2Path;
+                launcher.results()->assign({file1, file2}, {});
+                launcher.setCurrentRow(0);
+                settle(window);
+
+                QStringList openedProperties;
+                int dismissedForProperties = 0;
+                const auto dismissConn = QObject::connect(&launcher, &Launcher::dismissRequested, &launcher,
+                    [&] { ++dismissedForProperties; });
+                launcher.setPropertiesOpener([&](const QStringList& paths) {
+                    openedProperties = paths;
+                    return true;
+                });
+
+                check(clickAction(u"propertiesAction"_s) && openedProperties == QStringList {file1Path}
+                        && dismissedForProperties == 1,
+                    u"row buttons: clicking properties opens Properties for the file and dismisses"_s);
+                openedProperties.clear();
+                {
+                    QKeyEvent altEnter(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier);
+                    QCoreApplication::sendEvent(window, &altEnter);
+                    settle(window);
+                }
+                check(openedProperties == QStringList {file1Path} && dismissedForProperties == 2,
+                    u"launcher: Alt+Enter opens Properties for the current file"_s);
+
+                // Multi-selection: rename hides while properties stays and receives both files.
+                launcher.results()->setSelection({file1Path, file2Path});
+                settle(window);
+                check(!shown(u"renameAction"_s) && shown(u"propertiesAction"_s),
+                    u"row buttons: multi-selection hides rename and keeps properties"_s);
+                check(menuHasAction(0, Launcher::Properties), u"launcher: multi-selection menu offers Properties"_s);
+                openedProperties.clear();
+                check(clickAction(u"propertiesAction"_s) && openedProperties == QStringList({file1Path, file2Path}),
+                    u"row buttons: properties on a multi-selection opens Properties for all selected files"_s);
+                launcher.clearSelection();
+
+                // App row: rename switches to alias mode (设置别名), properties targets the app's file;
+                // a Windows Settings place hides both.
+                g_madeUpPrograms.append(u"app \"Sample.App\""_s); // made-up app below: no icon is expected of it
+                SearchResult desktopApp;
+                desktopApp.name = u"SampleApp"_s;
+                desktopApp.path = u"shell:AppsFolder\\Sample.App"_s;
+                desktopApp.app = AppKind::Desktop;
+                desktopApp.target = file1Path;
+                launcher.results()->assign({desktopApp}, {});
+                launcher.setCurrentRow(0);
+                settle(window);
+                check(shown(u"renameAction"_s) && shown(u"propertiesAction"_s),
+                    u"row buttons: a desktop app with a target shows rename (alias) and properties"_s);
+                check(clickAction(u"renameAction"_s) && renameBox && renameBox->isVisible()
+                        && renameBox->property("alias").toBool(),
+                    u"row buttons: clicking rename on an app opens the alias box"_s);
+                if (renameBox && renameBox->isVisible()) {
+                    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                    QCoreApplication::sendEvent(window, &esc);
+                    settle(window);
+                }
+                openedProperties.clear();
+                check(clickAction(u"propertiesAction"_s) && openedProperties == QStringList {file1Path},
+                    u"row buttons: clicking properties on an app opens Properties for its target"_s);
+
+                SearchResult settingPlace;
+                settingPlace.name = u"显示设置"_s;
+                settingPlace.path = u"winshun-place:ms-settings:display"_s;
+                settingPlace.app = AppKind::Setting;
+                settingPlace.target = u"ms-settings:display"_s;
+                launcher.results()->assign({settingPlace}, {});
+                launcher.setCurrentRow(0);
+                settle(window);
+                check(!shown(u"renameAction"_s) && !shown(u"propertiesAction"_s),
+                    u"row buttons: a Settings place hides both rename and properties"_s);
+                check(!menuHasAction(0, Launcher::Properties), u"launcher: a Settings place menu has no Properties"_s);
+
+                QObject::disconnect(dismissConn);
+                launcher.setPropertiesOpener({});
+                launcher.results()->assign({file}, {});
+                launcher.setCurrentRow(0);
+                settle(window);
+
                 launcher.setRowActions({});
                 settle(window);
-                check(!shown(u"deleteAction"_s) && !shown(u"copyPathAction"_s) && !shown(u"previewAction"_s),
+                check(!shown(u"deleteAction"_s) && !shown(u"copyPathAction"_s) && !shown(u"previewAction"_s)
+                        && !shown(u"renameAction"_s) && !shown(u"propertiesAction"_s),
                     u"row buttons: none chosen, some still show"_s);
                 launcher.setRowActions(rowactions::defaults());
                 settle(window);
                 const QList<qreal> usual = lefts({u"terminalAction"_s, u"copyPathAction"_s, u"deleteAction"_s});
                 check(std::ranges::all_of(usual, [](qreal x) { return x >= 0; }) && std::ranges::is_sorted(usual)
-                        && !shown(u"previewAction"_s),
+                        && !shown(u"previewAction"_s) && !shown(u"renameAction"_s) && !shown(u"propertiesAction"_s),
                     u"row buttons: back as they come, not in their usual order"_s);
             }
 

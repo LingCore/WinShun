@@ -290,6 +290,25 @@ bool invoke(const QStringList& paths, std::wstring_view verb, HWND owner)
     return invokeVerb(paths, verb, false, false, owner);
 }
 
+bool showProperties(const QStringList& paths)
+{
+    if (paths.isEmpty())
+        return false;
+    if (invokeVerb(paths, L"properties", false, false, nullptr))
+        return true;
+    if (paths.size() != 1)
+        return false;
+    const QString native = QDir::toNativeSeparators(paths.first());
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof sei;
+    sei.fMask = SEE_MASK_INVOKEIDLIST;
+    sei.hwnd = dialogOwner();
+    sei.lpVerb = L"properties";
+    sei.lpFile = reinterpret_cast<const wchar_t*>(native.utf16());
+    sei.nShow = SW_SHOWNORMAL;
+    return ::ShellExecuteExW(&sei) != FALSE;
+}
+
 Choice showMenu(const QStringList& paths, HWND owner, POINT pos, bool extended,
     const std::function<void(const Choice&)>& picked)
 {

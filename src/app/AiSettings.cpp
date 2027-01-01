@@ -873,7 +873,8 @@ std::vector<Entry> buildCatalog()
     add(list({"Results/RowActions", QT_TRANSLATE_NOOP("AiSettings", "结果行按钮"), "results", 1,
                  "The buttons at the right end of a result's row, in the order they show, left to right: admin (run as "
                  "administrator), reveal (open location), terminal, copy (the file), copyPath, delete (clicked twice, to "
-                 "the Recycle Bin), preview, copyName, favorite (add to or remove from the favorites). The first six "
+                 "the Recycle Bin), preview, copyName, favorite (add to or remove from the favorites), rename (rename "
+                 "in place, or set an alias on an app), properties (Windows Properties sheet). The first six "
                  "are the default. A button shows only on rows it applies to; one left out is still in the right-click "
                  "menu. An empty list: no buttons."},
         &Settings::rowActions, ListKind::RowActions));
@@ -1956,7 +1957,7 @@ QString listItemsName(ListKind k)
     case ListKind::LocalFolders:
         return u"full paths of folders on this PC's own disks such as D:\\Work (no network paths)"_s;
     case ListKind::RowActions:
-        return u"row button names (admin, reveal, terminal, copy, copyPath, delete, preview, copyName, favorite), in the order they show"_s;
+        return u"row button names (admin, reveal, terminal, copy, copyPath, delete, preview, copyName, favorite, rename, properties), in the order they show"_s;
     }
     return {};
 }

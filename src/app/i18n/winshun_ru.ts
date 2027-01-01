@@ -8207,6 +8207,18 @@
         <translation>Убрать из избранного</translation>
     </message>
     <message>
+        <source>重命名</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>设置别名</source>
+        <translation>Установить псевдоним</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>Свойства</translation>
+    </message>
+    <message>
         <source>在终端中打开（Shift+点击以管理员身份）</source>
         <translation>Открыть в терминале (Shift+клик — от имени администратора)</translation>
     </message>
@@ -8423,6 +8435,22 @@
     <message>
         <source>加入收藏夹，已收藏的再点一次移除</source>
         <translation>Добавить в избранное; кликнуть по избранному снова — убрать</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>重命名文件或文件夹，或为应用设置别名</source>
+        <translation>Переименовать файл или папку либо задать псевдоним приложения</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>Свойства</translation>
+    </message>
+    <message>
+        <source>打开 Windows 属性窗口（Alt+Enter）</source>
+        <translation>Открыть окно свойств Windows (Alt+Enter)</translation>
     </message>
     <message>
         <source>显示的按钮，从左到右；拖动调整顺序，点一下取消显示</source>
@@ -10754,8 +10782,8 @@
         <translation>Кнопки в строке</translation>
     </message>
     <message>
-        <source>按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;delete;trash;copy;terminal;button;action</source>
-        <translation>кнопка;действие;быстрая команда;настройка;порядок;удалить;мусорная корзина;корзина;случайно;скопировать;путь;терминал;предпросмотр;избранное;администратор</translation>
+        <source>按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;重命名;改名;属性;delete;trash;copy;terminal;button;action;rename;properties</source>
+        <translation>кнопка;действие;быстрая команда;настройка;порядок;удалить;мусорная корзина;корзина;случайно;скопировать;путь;терминал;предпросмотр;избранное;администратор;переименовать;свойства</translation>
     </message>
     <message>
         <source>缩略图;预览;图片;照片;视频;PDF;thumbnail;preview</source>
@@ -14760,6 +14788,10 @@
     <message>
         <source>重命名文件或文件夹，或为应用设置别名</source>
         <translation>Переименовать файл или папку либо задать псевдоним приложения</translation>
+    </message>
+    <message>
+        <source>打开属性</source>
+        <translation>Открыть свойства</translation>
     </message>
     <message>
         <source>在收藏磁贴和“应用 › 收藏”里调整顺序</source>
@@ -20900,6 +20932,30 @@
     <message>
         <source>“%1”没有可以打开的位置</source>
         <translation>«%1» нет места для открытия</translation>
+    </message>
+    <message>
+        <source>属性</source>
+        <translation>Свойства</translation>
+    </message>
+    <message>
+        <source>“%1”的属性</source>
+        <translation>Свойства «%1»</translation>
+    </message>
+    <message>
+        <source>无法打开属性</source>
+        <translation>Не удалось открыть свойства</translation>
+    </message>
+    <message>
+        <source>无法打开“%1”的属性</source>
+        <translation>Не удалось открыть свойства «%1»</translation>
+    </message>
+    <message>
+        <source>“%1”没有可以查看的属性</source>
+        <translation>У «%1» нет свойств для просмотра</translation>
+    </message>
+    <message>
+        <source>选中的项目没有可以查看的属性</source>
+        <translation>У выбранных элементов нет свойств для просмотра</translation>
     </message>
     <message>
         <source>已复制打开它的命令</source>

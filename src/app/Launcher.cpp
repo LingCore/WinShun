@@ -218,6 +218,34 @@ bool recyclable(const SearchResult& r)
     return isDeletablePath(r) && !r.missing && !r.offline;
 }
 
+bool renamable(const SearchResult& r)
+{
+    return recyclable(r);
+}
+
+bool aliasable(const SearchResult& r)
+{
+    if (r.missing || r.offline)
+        return false;
+    if (r.app == AppKind::Desktop || r.isPackagedApp())
+        return true;
+    return r.app == AppKind::None && renamable(r) && !r.isDir && isListedProgram(r.path)
+        && !r.path.startsWith(u"\\\\"_s); // not a share's: maybe not there when the list is made
+}
+
+QString propertiesPath(const SearchResult& r)
+{
+    if (r.missing || r.offline || r.clipId > 0 || r.isCommand())
+        return {};
+    if (r.isPlugin())
+        return plugin::fileOf(r);
+    if (r.isProgram())
+        return r.target;
+    if (!r.isApp())
+        return r.path;
+    return {};
+}
+
 } // namespace ws::launcherparts
 
 namespace ws {

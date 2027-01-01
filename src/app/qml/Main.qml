@@ -1238,7 +1238,10 @@ Window {
             case Qt.Key_Down: leaveHome(); break
             case Qt.Key_Up: break
             case Qt.Key_Return:
-            case Qt.Key_Enter: launcher.openFrequentApp(homeIndex); break
+            case Qt.Key_Enter:
+                if ((event.modifiers & Qt.AltModifier) === 0)
+                    launcher.openFrequentApp(homeIndex)
+                break
             case Qt.Key_Escape: launcher.dismiss(); break
             default: return
             }
@@ -1383,6 +1386,15 @@ Window {
             break
         case Qt.Key_Return:
         case Qt.Key_Enter: {
+            const alt = (event.modifiers & Qt.AltModifier) !== 0
+            // Alt+Enter: Windows' Properties sheet for the row (or selection).
+            if (alt && !ctrl && !shift) {
+                if (hintIndex >= 0 || event.isAutoRepeat)
+                    break
+                if (!window.launcher.holdUntilShown(Launcher.Properties, 0))
+                    act(Launcher.Properties)
+                break
+            }
             // On a hint after the last row, or in the empty state with some:
             // that part is searched too (the first, with none chosen there).
             if (hintIndex >= 0 || (view.count === 0 && hints.length > 0)) {
@@ -1394,7 +1406,7 @@ Window {
             if (event.isAutoRepeat && window.launcher.isSwitchRow(view.currentIndex))
                 break
             // Shift+Enter: a plugin row's third action (Open on any other row).
-            const action =ctrl && shift ? Launcher.RunAsAdmin : ctrl ? Launcher.Reveal
+            const action = ctrl && shift ? Launcher.RunAsAdmin : ctrl ? Launcher.Reveal
                          : shift ? Launcher.Alternate : Launcher.Open
             if (!window.launcher.holdUntilShown(action, 0)) // typed a moment ago: on the rows for it
                 act(action)
@@ -2755,7 +2767,10 @@ Window {
                     onSwitchClicked: (index) => window.rowSwitchClicked(index)
                     onActionRequested: (index, action) => {
                         boxList.currentIndex = index
-                        window.launcher.trigger(index, action)
+                        if (action === Launcher.Rename || action === Launcher.SetAlias)
+                            window.startRename(index, action === Launcher.SetAlias)
+                        else
+                            window.launcher.trigger(index, action)
                     }
                     onMenuRequested: (index, globalPos, modifiers) => window.rowMenuRequested(index, globalPos, modifiers)
                     onDragRequested: (index) => window.launcher.dragOut(index)

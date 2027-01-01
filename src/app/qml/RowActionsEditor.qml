@@ -27,7 +27,9 @@ Column {
         "delete": { glyph: "ph:trash", name: qsTr("删除"), tip: qsTr("删除（点两次，移到回收站）") },
         "preview": { glyph: "ph:eye", name: qsTr("预览"), tip: qsTr("不打开文件，在旁边预览内容") },
         "copyName": { glyph: "ph:textbox", name: qsTr("复制名称"), tip: qsTr("复制文件名") },
-        "favorite": { glyph: "ph:star", name: qsTr("收藏"), tip: qsTr("加入收藏夹，已收藏的再点一次移除") }
+        "favorite": { glyph: "ph:star", name: qsTr("收藏"), tip: qsTr("加入收藏夹，已收藏的再点一次移除") },
+        "rename": { glyph: "ph:pencil-simple", name: qsTr("重命名"), tip: qsTr("重命名文件或文件夹，或为应用设置别名") },
+        "properties": { glyph: "ph:info", name: qsTr("属性"), tip: qsTr("打开 Windows 属性窗口（Alt+Enter）") }
     })
 
     // A key dragged among those shown: from where, and before which of the

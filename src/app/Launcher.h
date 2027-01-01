@@ -455,6 +455,7 @@ public:
         ExcludeFolder, // 不再搜索此文件夹: a file's or folder's row; the app adds the folder to the excluded ones (excludeFolderRequested)
         HideFrequentApp, // 不在常用应用里显示: an app in 应用 › 常用 (adds to m_homeHidden, same as the home row)
         CloseWindow, // 关闭窗口: an open window in 应用 › 运行 (WM_CLOSE)
+        Properties, // 属性: Windows' Properties sheet for files, folders, or an app's target (Alt+Enter)
         PluginAction = 100,
         PluginFileAction = 200
     };
@@ -1188,6 +1189,8 @@ public:
     // The same for Ctrl+Enter on one file or folder (not a drive): true when
     // its folder was shown in that tab with the item selected (GitHub #60).
     void setRevealer(std::function<bool(const QString& path)> revealer) { m_revealer = std::move(revealer); }
+    // Test hook for Properties (Alt+Enter / row button / menu): avoids opening a native shell dialog.
+    void setPropertiesOpener(std::function<bool(const QStringList& paths)> opener) { m_propertiesOpener = std::move(opener); }
 
     // The search panel (see the properties above).
     bool panel() const { return m_panel; }
@@ -1640,6 +1643,7 @@ private:
     void restoreExcludedFolder();
     void widenExcludedFolder();
     void forgetMissing(const SearchResult& r, Action action); // an action's file not there: said so, out of the history
+    void openProperties(const QStringList& paths, const QString& fallbackName = {});
     std::function<void(bool)> reportFailure(const QString& name);
     void onRecycled(const SearchResult& result, bool ok);
     void onRecycledMany(const SearchResults& items, bool ok);
@@ -1769,6 +1773,7 @@ private:
     std::function<bool(const QString& folder)> m_folderOpener; // setFolderOpener
     std::function<bool(const TerminalRequest& request)> m_terminalOpener; // setTerminalOpener (tests)
     std::function<bool(const QString& path)> m_revealer; // setRevealer
+    std::function<bool(const QStringList& paths)> m_propertiesOpener; // setPropertiesOpener (tests)
 
     QString m_query;
     Scope m_scope = All;

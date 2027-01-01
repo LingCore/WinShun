@@ -827,6 +827,14 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
         copyText(result.name, p.secret);
         flash(tr("已复制名称"));
         return;
+    case Properties:
+        if (!file.isEmpty()) {
+            if (QFileInfo::exists(file))
+                openProperties({file}, result.name);
+            else
+                flash(tr("“%1” 已不存在").arg(result.name));
+        }
+        return;
     case RunAsAdmin:
         flash(tr("插件的结果不以管理员身份运行"));
         return;
