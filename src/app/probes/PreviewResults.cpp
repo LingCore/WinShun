@@ -3218,6 +3218,16 @@ int runResults(const QStringList& args)
     }
     pump(150);
     grab(u"always"_s);
+    if (numbered) {
+        // The two highlighted full-width digits fit even at the folder
+        // minimum. A second elision by Text must not turn １０ into １.
+        auto* row = visualNamed(window->contentItem(), u"metadataRow-2"_s);
+        auto* title = row ? visualNamed(row, u"resultTitle"_s) : nullptr;
+        if (!title || title->property("truncated").toBool() || !title->property("text").toString().contains(u"１０")) {
+            qWarning("preview: the full-width 10 is not fully visible");
+            saved = false;
+        }
+    }
     if (!baseline.isEmpty() || picked || latin || numbered)
         return finish(window, saved);
     hints->setProperty("mode", u"held"_s);

@@ -311,10 +311,20 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
     for (const auto& [start, length] : std::as_const(ranges))
         coreTo = std::max(coreTo, start + length);
     const qreal spare = room - widthOf(coreFrom, coreTo);
-    if (spare <= 0)
+    if (spare < 0)
         return highlighted(text, std::move(ranges), color, bold); // the Text elides it
     const qreal leftWidth = widthOf(0, coreFrom);
     const qreal rightWidth = widthOf(coreTo, n);
+    // Each shortened side needs at least an ellipsis. If both won't
+    // fit, asking Text to elide again can cut the match itself (１０ → １).
+    if (spare < std::min(leftWidth, ellipsis) + std::min(rightWidth, ellipsis)) {
+        QString shown = text.mid(coreFrom, coreTo - coreFrom);
+        if (spare >= ellipsis)
+            shown += u'…';
+        for (auto& range : ranges)
+            range.first -= coreFrom;
+        return highlighted(shown, std::move(ranges), color, bold);
+    }
     qreal leftRoom = spare / 2;
     qreal rightRoom = spare / 2;
     if (leftWidth < leftRoom) {
