@@ -1295,6 +1295,14 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
     if (!page || !visualNamed(window->contentItem(), u"clipboardRow-4"_s)) { check(false, "production clipboard rows missing"); return false; }
 
+    // Capture the five meeting notes before the formatting checks add whitespace samples.
+    clipboard.setLayoutOptions(true, false, false);
+    settle(window);
+    check(page->property("directDigits").toBool() && saveGrab(window, output.filePath(u"clipboard-quick-paste.png"_s)),
+        "quick paste with numbered meeting notes did not render");
+    clipboard.setLayoutOptions(true, false, true);
+    settle(window);
+
     int picks = 0;
     int interrupted = 0;
     QObject::connect(&clipboard, &Clipboard::holdPicked, &clipboard, [&picks] { ++picks; });
