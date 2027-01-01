@@ -647,6 +647,7 @@ C++ SDK 提供 `queryAsync(const Query&, std::function<void(Json)>)`，默认同
 插件库支持社区插件声明自愿赞赏（`sponsor`）或外部正规平台付费授权（`freemium` / `paid`，永久买断、按年付费或两者可选），Win顺 不经手资金、不内嵌第三方静态收款码，也不在下载前拦付费墙：
 
 - **先试后买**：`.wsplugin` 照常托管在公开 GitHub Release（继续走 CNB 国内镜像、SHA256 校验和常规更新），提供可体验的免费基础功能或明确试用期。
-- **激活码存储与购买跳转**：在 `plugin.json` 中声明一个 `password` 型设置项（如 `licenseKey`），由 Win顺 加密保存在 Windows 凭据管理器里（不写 INI、不进备份）；搭配常驻插件的 `winshun/status` 状态按钮返回 `openUrl("https://…")` 打开作者的正规商品页（爱发电、面包多、Lemon Squeezy、Gumroad 等），用户购码后粘贴即可激活。
+- **激活码存储与购买跳转**：在 `plugin.json` 中声明一个 `password` 型设置项（如 `licenseKey`），由 Win顺 加密保存在 Windows 凭据管理器里（不写 INI、不进备份）；搭配常驻插件的 `winshun/status` 状态按钮返回 `openUrl("https://…")` 打开作者的正规商品页，用户购码后粘贴即可激活。支付成功页可提供 `winshun://settings/plugin/<插件ID>` 链接，让用户复制激活码后一键跳回对应插件卡片（`winshun://` 仅负责跳转，不传密钥、不改设置，保障安全）。
+- **常见正规支付接口选型**：Win顺 不绑定特定收款平台，作者按主体和受众自选即可——国内个人开发者可用爱发电、面包多（支持微信/支付宝、Webhook 与自动发码）；有营业执照/个体户可直连支付宝或微信支付配合自建发码服务；面向全球（兼顾国内买家）可选 Creem、Lemon Squeezy、Paddle、Polar 等 MoR 平台（代处理全球税务并自带或便于对接激活码 API）或 Stripe Checkout、Gumroad。不要使用挂机监听个人收款码的灰产免签渠道。
 - **永久买断建议离线验签**：使用 Ed25519 公钥在插件本地校验作者签发的激活码（附带邮箱/授权类型/可选到期时间），确保断网或作者服务器停运后，买断用户依然可永久使用。
 - **插件库条目**：在 `WinShun-plugins` 条目中填写 `pricing`（`model`、`billing`、`price`、`trial`、`url`、`sponsor`），含付费插件须设 `minWinShun >= 0.99.41`；未审核原生付费插件如需闭源，须显式标 `"closedSource": true` 且仍须在公开 GitHub 仓库托管 Release 与 Issues。详见插件库的 [CONTRIBUTING.md](https://github.com/LingCore/WinShun-plugins/blob/main/CONTRIBUTING.md)。
