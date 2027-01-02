@@ -163,6 +163,10 @@
         <translation>Одна строка</translation>
     </message>
     <message>
+        <source>节日节气</source>
+        <translation>Праздники</translation>
+    </message>
+    <message>
         <location filename="../qml/ClockEditor.qml" line="88" />
         <source>保留系统时钟</source>
         <translation>Оставить часы Windows</translation>
@@ -173,8 +177,8 @@
     </message>
     <message>
         <location filename="../qml/ClockEditor.qml" line="152" />
-        <source>HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次 · {n} 换行</source>
-        <translation>HH:mm:ss время · M/d дата · ddd день · {lunar}/{lunar_short} луна · {term} сезон · {week} нед. · {n} перенос</translation>
+        <source>HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {festival} 节日/节气 · {term} 节气 · {week} 周次 · {n} 换行</source>
+        <translation>HH:mm:ss время · M/d дата · ddd день · {lunar}/{lunar_short} луна · {festival} праздник/сезон · {term} сезон · {week} нед. · {n} перенос</translation>
     </message>
     <message>
         <location filename="../qml/ClockEditor.qml" line="153" />
@@ -705,6 +709,14 @@
         <location filename="../Planner.cpp" line="570" />
         <source>%1 天后</source>
         <translation>Через %1 дн.</translation>
+    </message>
+    <message>
+        <source>节日示例：%1</source>
+        <translation>В праздник: %1</translation>
+    </message>
+    <message>
+        <source>节气示例：%1</source>
+        <translation>В сезон: %1</translation>
     </message>
     <message>
         <location filename="../Planner.cpp" line="572" />

@@ -163,6 +163,10 @@
         <translation>僅一行</translation>
     </message>
     <message>
+        <source>节日节气</source>
+        <translation>節日節氣</translation>
+    </message>
+    <message>
         <location filename="../qml/ClockEditor.qml" line="88" />
         <source>保留系统时钟</source>
         <translation>保留系統時鐘</translation>
@@ -173,8 +177,8 @@
     </message>
     <message>
         <location filename="../qml/ClockEditor.qml" line="152" />
-        <source>HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次 · {n} 换行</source>
-        <translation>HH:mm:ss 時分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 農曆 · {term} 節氣 · {week} 週次 · {n} 換行</translation>
+        <source>HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {festival} 节日/节气 · {term} 节气 · {week} 周次 · {n} 换行</source>
+        <translation>HH:mm:ss 時分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 農曆 · {festival} 節日/節氣 · {term} 節氣 · {week} 週次 · {n} 換行</translation>
     </message>
     <message>
         <location filename="../qml/ClockEditor.qml" line="153" />
@@ -705,6 +709,14 @@
         <location filename="../Planner.cpp" line="570" />
         <source>%1 天后</source>
         <translation>%1 天後</translation>
+    </message>
+    <message>
+        <source>节日示例：%1</source>
+        <translation>節日範例：%1</translation>
+    </message>
+    <message>
+        <source>节气示例：%1</source>
+        <translation>節氣範例：%1</translation>
     </message>
     <message>
         <location filename="../Planner.cpp" line="572" />

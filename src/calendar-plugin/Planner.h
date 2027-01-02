@@ -48,7 +48,10 @@ public:
     Q_INVOKABLE void openSystemDateTime() const;
     Q_INVOKABLE void openCalendar(const QString& iso = {}) const;
     Q_INVOKABLE QString format(const QString& pattern) const;
+    Q_INVOKABLE QString clockPreviewNote(const QString& top, const QString& bottom) const;
+    Q_INVOKABLE bool clockLinesFit(const QString& top, const QString& bottom) const;
     static QString clockText(const QDateTime& now, const QString& pattern);
+    static QString clockPreviewNoteAt(const QDateTime& now, const QString& top, const QString& bottom);
     static bool clockShowsSeconds(const QString& pattern);
     static int clockRefreshIntervalMs(const QString& top, const QString& bottom);
     Q_INVOKABLE bool configure(const QJsonObject& values);

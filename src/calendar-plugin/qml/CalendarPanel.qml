@@ -22,7 +22,7 @@ Window {
     readonly property int agendaTargetH: 234 + unit * 24
     readonly property int desiredHeight: page === 0
         ? headerH + gridH + (info.known ? 0 : 22) + 8 + agendaTargetH
-        : 576 + unit * 56
+        : page === 2 ? 624 + unit * 56 : 576 + unit * 56
     property int available: desiredHeight
     width: 416 + unit * 42
     height: Math.min(desiredHeight, available)

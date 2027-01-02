@@ -9,19 +9,21 @@ ColumnLayout {
     property real dpr: 1
     property int clockTick: 0
     readonly property var settings: planner.clock
-    readonly property var topPresets: ["HH:mm", "HH:mm:ss", Qt.locale().name.startsWith("zh") ? "AP h:mm" : "h:mm AP"]
+    readonly property var topPresets: [
+        { pattern: "HH:mm", label: "", bottom: null },
+        { pattern: "HH:mm:ss", label: "", bottom: null },
+        { pattern: Qt.locale().name.startsWith("zh") ? "AP h:mm" : "h:mm AP", label: "", bottom: null },
+        { pattern: "HH:mm:ss ddd {festival}", label: qsTr("节日节气"),
+          bottom: Qt.locale().name.startsWith("zh") ? "M月d日 {lunar}" : "M/d {lunar}" }
+    ]
     readonly property var bottomPresets: [
         { pattern: "M/d ddd", label: "" },
         { pattern: "M/d {lunar}", label: "" },
         { pattern: Qt.locale().name.startsWith("zh") ? "M/d {lunar_short}" : "M/d {week}", label: "" },
         { pattern: "", label: qsTr("仅一行") }
     ]
-    readonly property bool linesFit: {
-        const t = form.planner.format(topLine.text.trim())
-        const b = form.planner.format(bottomLine.text.trim())
-        return t.length > 0 && t.length < 96 && b.length < 96
-            && t.split("\n").length <= 3 && b.split("\n").length <= 3
-    }
+    readonly property string previewNote: (form.clockTick, form.planner.clockPreviewNote(topLine.text, bottomLine.text))
+    readonly property bool linesFit: form.planner.clockLinesFit(topLine.text, bottomLine.text)
     signal done()
     spacing: 10
     Timer {
@@ -74,24 +76,41 @@ ColumnLayout {
                 ColumnLayout {
                     id: previewCol
                     anchors.centerIn: parent
-                    spacing: 1
-                    Repeater {
-                        model: [topLine.text, bottomLine.text]
-                        Text {
-                            required property int index
-                            required property string modelData
-                            visible: modelData.length > 0
-                            Layout.alignment: alignBox.currentIndex === 1 ? Qt.AlignHCenter : Qt.AlignRight
-                            Layout.maximumWidth: previewCard.width - 16
-                            horizontalAlignment: alignBox.currentIndex === 1 ? Text.AlignHCenter : Text.AlignRight
-                            text: (form.clockTick, form.planner.format(modelData))
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: [Theme.text, Theme.accent, Theme.success][tone.currentIndex] ?? Theme.text
-                            font.family: ["Segoe UI Variable Text", "Consolas", "Microsoft YaHei UI"][face.currentIndex] ?? "Segoe UI"
-                            font.pixelSize: Theme.fontBody
-                            font.preferTypoLineMetrics: true
+                    spacing: 0
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 1
+                        Repeater {
+                            model: [topLine.text, bottomLine.text]
+                            Text {
+                                required property int index
+                                required property string modelData
+                                visible: modelData.length > 0
+                                Layout.alignment: alignBox.currentIndex === 1 ? Qt.AlignHCenter : Qt.AlignRight
+                                Layout.maximumWidth: previewCard.width - 16
+                                horizontalAlignment: alignBox.currentIndex === 1 ? Text.AlignHCenter : Text.AlignRight
+                                text: (form.clockTick, form.planner.format(modelData))
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: [Theme.text, Theme.accent, Theme.success][tone.currentIndex] ?? Theme.text
+                                font.family: ["Segoe UI Variable Text", "Consolas", "Microsoft YaHei UI"][face.currentIndex] ?? "Segoe UI"
+                                font.pixelSize: Theme.fontBody
+                                font.preferTypoLineMetrics: true
+                            }
                         }
+                    }
+                    Text {
+                        visible: form.previewNote.length > 0
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: 5
+                        Layout.maximumWidth: previewCard.width - 20
+                        horizontalAlignment: Text.AlignHCenter
+                        text: form.previewNote
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.subtext
+                        font.pixelSize: Theme.fontCaption
+                        font.preferTypoLineMetrics: true
                     }
                 }
             }
@@ -119,14 +138,19 @@ ColumnLayout {
                 Repeater {
                     model: form.topPresets
                     CalendarKey {
-                        required property string modelData
+                        required property var modelData
                         Layout.fillWidth: true
-                        text: (form.clockTick, form.planner.format(modelData))
-                        highlighted: topLine.text === modelData
+                        text: modelData.label.length > 0 ? modelData.label : (form.clockTick, form.planner.format(modelData.pattern))
+                        highlighted: topLine.text.trim() === modelData.pattern
+                            && (modelData.bottom === null || bottomLine.text.trim() === modelData.bottom)
                         flat: false
                         fontSize: Theme.fontCaption
                         dpr: form.dpr
-                        onClicked: topLine.text = modelData
+                        onClicked: {
+                            topLine.text = modelData.pattern
+                            if (modelData.bottom !== null)
+                                bottomLine.text = modelData.bottom
+                        }
                     }
                 }
             }
@@ -160,7 +184,7 @@ ColumnLayout {
             Text {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: qsTr("HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次 · {n} 换行")
+                text: qsTr("HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {festival} 节日/节气 · {term} 节气 · {week} 周次 · {n} 换行")
                 color: Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap

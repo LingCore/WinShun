@@ -870,6 +870,51 @@ private slots:
         QCOMPARE(applyAndRead(u"HH:mm 'unclosed"_s, u"HH:mm:ss"_s), 1000);
         QCOMPARE(applyAndRead(u"HH:mm ''s''"_s, u"M/d"_s), 1000);
         QCOMPARE(applyAndRead(u"HH:mm:ss.zzz"_s, u"M/d"_s), 1000);
+        // {festival} also contains 's' and must not trigger 1s ticking.
+        QVERIFY(!Planner::clockShowsSeconds(u"HH:mm ddd {festival}"_s));
+        QCOMPARE(applyAndRead(u"HH:mm ddd {festival}"_s, u"M月d日 {lunar}"_s), 30000);
+    }
+
+    void clockFestivalTokenPreviewNoteAndValidation()
+    {
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+
+        // 2026-02-17 is Spring Festival (Tuesday, lunar 1/1): matches the requested style verbatim.
+        const QDateTime cny(QDate(2026, 2, 17), QTime(12, 25, 31));
+        QCOMPARE(Planner::clockText(cny, u"HH:mm:ss ddd {festival}"_s), u"12:25:31 周二 春节"_s);
+        QCOMPARE(Planner::clockText(cny, u"M月d日 {lunar}"_s), u"2月17日 正月初一"_s);
+
+        // Solar term when there is no other festival (2026-04-05 is Qingming).
+        QCOMPARE(Planner::clockText(QDateTime({2026, 4, 5}, {9, 0, 0}), u"HH:mm {festival}"_s), u"09:00 清明"_s);
+        // Solar holiday (2027-05-01 Labor Day) and lunar eve (2027-02-05).
+        QCOMPARE(Planner::clockText(QDateTime({2027, 5, 1}, {9, 0, 0}), u"HH:mm {festival}"_s), u"09:00 劳动节"_s);
+        QCOMPARE(Planner::clockText(QDateTime({2027, 2, 5}, {9, 0, 0}), u"HH:mm {festival}"_s), u"09:00 除夕"_s);
+        // Ordinary non-holiday date collapses trailing space cleanly.
+        const QDateTime ordinary(QDate(2026, 7, 17), QTime(12, 25, 31));
+        QCOMPARE(Planner::clockText(ordinary, u"HH:mm:ss ddd {festival}"_s), u"12:25:31 周五"_s);
+
+        // Preview note appears on ordinary days when {festival}/{term} is used, and hides on the holiday itself.
+        QVERIFY(Planner::clockPreviewNoteAt(ordinary, u"HH:mm"_s, u"M/d ddd"_s).isEmpty());
+        QVERIFY(Planner::clockPreviewNoteAt(cny, u"HH:mm:ss ddd {festival}"_s, u"M月d日 {lunar}"_s).isEmpty());
+        const QString festNote = Planner::clockPreviewNoteAt(ordinary, u"HH:mm:ss ddd {festival}"_s, u"M月d日 {lunar}"_s);
+        QVERIFY2(festNote.startsWith(u"节日示例："_s) && festNote.contains(u"12:25:31"_s) && festNote.contains(u"七夕"_s),
+            qPrintable(festNote));
+        const QString termNote = Planner::clockPreviewNoteAt(ordinary, u"HH:mm"_s, u"M/d {term}"_s);
+        QVERIFY2(termNote.startsWith(u"节气示例："_s) && termNote.contains(u"大暑"_s), qPrintable(termNote));
+        QVERIFY(Planner::clockPreviewNoteAt(QDateTime({2026, 4, 5}, {9, 0}), u"HH:mm"_s, u"M/d {term}"_s).isEmpty());
+
+        // Validation accepts the combined preset and rejects a top line that would become empty on ordinary days.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Planner p(dir.path());
+        QVERIFY(p.clockLinesFit(u"HH:mm:ss ddd {festival}"_s, u"M月d日 {lunar}"_s));
+        QVERIFY(!p.clockLinesFit(u"{festival}"_s, u"M/d"_s));
+        QVERIFY(!p.clockLinesFit(u"{term}"_s, u"M/d"_s));
+        QVERIFY(p.configure({{u"enabled"_s, true}, {u"top"_s, u"HH:mm:ss ddd {festival}"_s},
+            {u"bottom"_s, u"M月d日 {lunar}"_s}, {u"font"_s, 0}, {u"tone"_s, 0}, {u"align"_s, 0}}));
+        QVERIFY(!p.configure({{u"enabled"_s, true}, {u"top"_s, u"{festival}"_s},
+            {u"bottom"_s, u"M/d"_s}, {u"font"_s, 0}, {u"tone"_s, 0}, {u"align"_s, 0}}));
     }
 };
 
