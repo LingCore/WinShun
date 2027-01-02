@@ -846,6 +846,10 @@ void CaptureApp::apply()
             entry.clipboardOriginId = std::move(shot.clipboardOriginId);
             entry.clipboardSeq = shot.clipboardSeq;
             entry.createdMs = QDateTime::currentMSecsSinceEpoch();
+            if (shot.read) {
+                entry.ocrText = linesToOcrText(*shot.read).simplified();
+                entry.ocrRead = true;
+            }
             recordPinHistory(std::move(entry), shot.pinned);
         };
         callbacks.annotateStyles = [this] { return m_settings.options().annotateStyles; };
@@ -3602,14 +3606,18 @@ void CaptureApp::onPinClosing(capture::PinWindow* pin)
     if (packed.isEmpty() && image.isNull())
         return;
     const QPoint origin = pin->fullOrigin();
+    std::optional<QString> ocrText;
+    if (!pin->translationShown() && pin->hasRecognizedLines())
+        ocrText = linesToOcrText(pin->recognizedLines()).simplified();
     const quint64 hid = pin->historyId();
     if (hid != 0 && m_pinHistory.find(hid)) {
-        m_pinHistory.markClosed(hid, now, image, pin->project(), origin, pin->sourcePath());
+        m_pinHistory.markClosed(hid, now, image, pin->project(), origin, pin->sourcePath(), ocrText);
         const quint64 gen = m_pinHistory.generationOf(hid);
         if (!packed.isEmpty())
             m_pinHistory.setEncodedPng(hid, gen, packed);
         else
             encodeHistoryAsync(hid, gen, image);
+        refreshPinHistoryWindow();
         return;
     }
     capture::PinHistoryEntry entry;
@@ -3622,6 +3630,10 @@ void CaptureApp::onPinClosing(capture::PinWindow* pin)
     entry.screenshot = pin->screenshot();
     entry.sourcePath = pin->sourcePath();
     entry.copiedText = pin->copiedText();
+    if (ocrText) {
+        entry.ocrText = *ocrText;
+        entry.ocrRead = true;
+    }
     entry.createdMs = now;
     entry.closedMs = now;
     recordPinHistory(std::move(entry), nullptr);
@@ -4214,6 +4226,15 @@ void CaptureApp::menuChosen(const QString& id)
 
 // ---- Win顺's side ---------------------------------------------------------------
 
+QString CaptureApp::linesToOcrText(const QList<capture::RedactLine>& lines)
+{
+    QList<OcrPiece> pieces;
+    pieces.reserve(lines.size());
+    for (const capture::RedactLine& line : lines)
+        pieces.append(OcrPiece {.quad = line.quad, .text = line.text});
+    return ocrLines(pieces).join(u'\n');
+}
+
 void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool copy, bool screenshot, const QString& imageOrigin,
     const std::optional<QList<capture::RedactLine>>& read, bool quiet)
 {
@@ -4222,13 +4243,8 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
     // Read here already: the words go with the picture, in the lines the
     // reader itself would give, and Win顺 does not read it again.
     std::optional<QString> words;
-    if (read) {
-        QList<OcrPiece> pieces;
-        pieces.reserve(read->size());
-        for (const capture::RedactLine& line : *read)
-            pieces.append(OcrPiece {.quad = line.quad, .text = line.text});
-        words = ocrLines(pieces).join(u'\n');
-    }
+    if (read)
+        words = linesToOcrText(*read);
     const QString base = QDir(m_dataDir).filePath(u"out/%1-%2"_s.arg(::GetCurrentProcessId()).arg(m_nextOut++));
     QPointer<CaptureApp> self(this);
     std::thread([self, image, project, copy, screenshot, base, imageOrigin, words, quiet] {

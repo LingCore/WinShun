@@ -4,6 +4,7 @@
 #include "CaptureAutoSave.h"
 #include "CaptureEditor.h"
 #include "CaptureHistory.h"
+#include "CaptureOcr.h"
 #include "CapturePinHistory.h"
 #include "PinManager.h"
 #include "PinWindow.h"
@@ -51,6 +52,10 @@ CapturePinHistory& CaptureApp::pinHistoryModel()
     connect(model, &CapturePinHistory::saveFolderRequested, this, &CaptureApp::openSaveFolder);
     connect(model, &CapturePinHistory::settingsRequested, this, &CaptureApp::showSettings);
     connect(model, &CapturePinHistory::closeRequested, this, [this] { closePinHistory(); });
+    connect(model, &CapturePinHistory::filterChanged, this, [this] { schedulePinHistoryOcr(); });
+    m_clipShotRetryTimer.setSingleShot(true);
+    m_clipShotRetryTimer.setInterval(1500);
+    connect(&m_clipShotRetryTimer, &QTimer::timeout, this, [this] { fetchClipScreenshots(); });
     return *model;
 }
 
@@ -82,6 +87,9 @@ void CaptureApp::showPinHistory(const QString& initialFilter)
         m_pinHistoryModel->setSearchText({});
         m_pinHistoryModel->setFilterMode(initialFilter);
     }
+    m_clipShotRetries = 0;
+    m_clipShotRetryTimer.stop();
+    m_clipShotsPending = true; // wait for host OCR before launching local CaptureOcr (#940)
     m_pinHistoryModel->setActive(true);
     refreshPinHistoryWindow(true);
     fetchClipScreenshots();
@@ -116,7 +124,9 @@ void CaptureApp::refreshPinHistoryWindow(bool force)
     const auto isOpen = [this](quint64 id) { return m_pins && m_pins->hasHistoryPin(id); };
     const QString diskFolder = m_capture ? m_capture->historyFolder() : QString();
     const QStringList diskIds = m_capture ? m_capture->historyIds() : QStringList();
-    m_pinHistoryModel->refresh(m_pinHistory, isOpen, diskFolder, diskIds, m_settings.options().lastPinHotkey, m_clipScreenshots);
+    m_pinHistoryModel->refresh(m_pinHistory, isOpen, diskFolder, diskIds, m_settings.options().lastPinHotkey,
+        m_clipScreenshots, m_clipImageOcr, m_pinHistoryOcrCache);
+    schedulePinHistoryOcr();
 }
 
 void CaptureApp::fetchClipScreenshots()
@@ -126,11 +136,18 @@ void CaptureApp::fetchClipScreenshots()
     const quint64 gen = ++m_clipShotFetchGen;
     QPointer<CaptureApp> self(this);
     m_protocol.tool(u"screenshot_history"_s, {{u"limit"_s, 200}}, [self, gen](const QJsonValue& result, const QString& error) {
-        if (!self || gen != self->m_clipShotFetchGen || !error.isEmpty())
+        if (!self || gen != self->m_clipShotFetchGen)
             return;
+        self->m_clipShotsPending = false;
+        if (!error.isEmpty()) {
+            self->schedulePinHistoryOcr();
+            return;
+        }
+        const QJsonObject root = result.toObject();
         std::vector<CapturePinHistory::ClipScreenshot> shots;
-        const QJsonArray arr = result.toObject().value(u"items"_s).toArray();
+        const QJsonArray arr = root.value(u"items"_s).toArray();
         shots.reserve(static_cast<std::size_t>(arr.size()));
+        bool hasUnreadHostShot = false;
         for (const QJsonValue& v : arr) {
             const QJsonObject o = v.toObject();
             CapturePinHistory::ClipScreenshot s;
@@ -139,18 +156,181 @@ void CaptureApp::fetchClipScreenshots()
             s.ocrText = o.value(u"ocr"_s).toString();
             s.pixelSize = QSize(o.value(u"width"_s).toInt(), o.value(u"height"_s).toInt());
             s.createdMs = o.value(u"created"_s).toInteger();
-            if (s.clipId > 0 && !s.filePath.isEmpty())
+            s.usedMs = o.value(u"used"_s).toInteger();
+            s.ocrRead = o.value(u"read"_s).toBool(!s.ocrText.isEmpty());
+            if (s.clipId > 0 && !s.filePath.isEmpty()) {
+                if (!s.ocrRead)
+                    hasUnreadHostShot = true;
                 shots.push_back(std::move(s));
+            }
+        }
+        std::vector<CapturePinHistory::ImageOcr> imageOcr;
+        const QJsonArray imgArr = root.value(u"imageOcr"_s).toArray();
+        imageOcr.reserve(static_cast<std::size_t>(imgArr.size()));
+        for (const QJsonValue& v : imgArr) {
+            const QJsonObject o = v.toObject();
+            CapturePinHistory::ImageOcr item;
+            item.pixelSize = QSize(o.value(u"width"_s).toInt(), o.value(u"height"_s).toInt());
+            item.createdMs = o.value(u"created"_s).toInteger();
+            item.usedMs = o.value(u"used"_s).toInteger();
+            item.ocrText = o.value(u"ocr"_s).toString();
+            if (item.pixelSize.isValid() && !item.ocrText.isEmpty())
+                imageOcr.push_back(std::move(item));
         }
         self->m_clipScreenshots = std::move(shots);
-        self->refreshPinHistoryWindow();
+        self->m_clipImageOcr = std::move(imageOcr);
+        if (self->m_pinHistoryModel && self->m_pinHistoryModel->active())
+            self->refreshPinHistoryWindow(true);
+        // Without local enhanced OCR (Windows.Media.Ocr on host only), retry briefly
+        // while fresh screenshots are still being recognized in the host (#940).
+        if (!capture::CaptureOcr::available() && hasUnreadHostShot && self->m_clipShotRetries < 5
+            && self->m_pinHistoryModel && self->m_pinHistoryModel->active()) {
+            ++self->m_clipShotRetries;
+            self->m_clipShotRetryTimer.start();
+        }
     });
+}
+
+void CaptureApp::schedulePinHistoryOcr()
+{
+    if (m_clipShotsPending)
+        return;
+    if (!m_pinHistoryModel || !m_pinHistoryModel->active() || !capture::CaptureOcr::available()) {
+        stopPinHistoryOcr();
+        return;
+    }
+    pumpPinHistoryOcr();
+}
+
+void CaptureApp::stopPinHistoryOcr()
+{
+    if (m_pinHistoryOcrCancel) {
+        m_pinHistoryOcrCancel->store(true, std::memory_order_release);
+        m_pinHistoryOcrCancel.reset();
+    }
+    m_pinHistoryOcrInFlight.clear();
+    if (m_pinHistoryModel)
+        m_pinHistoryModel->setRecognizing(false);
+}
+
+void CaptureApp::pumpPinHistoryOcr()
+{
+    if (!m_pinHistoryModel || !m_pinHistoryModel->active() || !capture::CaptureOcr::available()) {
+        stopPinHistoryOcr();
+        return;
+    }
+    if (!m_pinHistoryOcrInFlight.isEmpty())
+        return;
+    const auto targets = m_pinHistoryModel->pendingOcrTargets();
+    if (targets.empty()) {
+        m_pinHistoryModel->setRecognizing(false);
+        return;
+    }
+    const CapturePinHistory::OcrTarget target = targets.front();
+    if (!m_pinHistoryOcrCancel)
+        m_pinHistoryOcrCancel = std::make_shared<std::atomic<bool>>(false);
+    const auto cancel = m_pinHistoryOcrCancel;
+    m_pinHistoryOcrInFlight = target.key;
+    m_pinHistoryModel->setRecognizing(true);
+
+    QPointer<CaptureApp> self(this);
+    const auto finish = [self, cancel, target](const QString& text) {
+        if (!self || cancel->load(std::memory_order_acquire))
+            return;
+        const QString cleaned = text.simplified();
+        if (target.memoryId != 0)
+            self->m_pinHistory.setOcrText(target.memoryId, target.memoryGeneration, cleaned);
+        if (self->m_pinHistoryOcrCache.size() >= 256)
+            self->m_pinHistoryOcrCache.clear();
+        self->m_pinHistoryOcrCache.insert(target.cacheKey, cleaned);
+        if (self->m_pinHistoryModel)
+            self->m_pinHistoryModel->applyOcrText(target.key, cleaned);
+        self->m_pinHistoryOcrInFlight.clear();
+        self->pumpPinHistoryOcr();
+    };
+    const auto scanImage = [self, cancel, finish](const QImage& image) {
+        if (!self || cancel->load(std::memory_order_acquire))
+            return;
+        if (image.isNull()) {
+            finish({});
+            return;
+        }
+        self->captureOcr().scan(
+            image, 1.0,
+            [self, cancel, finish](QList<capture::RedactLine> lines) {
+                if (!self || cancel->load(std::memory_order_acquire))
+                    return;
+                finish(linesToOcrText(lines));
+            },
+            cancel);
+    };
+
+    if (target.memoryId != 0) {
+        const capture::PinHistoryEntry* entry = m_pinHistory.find(target.memoryId);
+        if (!entry || entry->generation != target.memoryGeneration) {
+            m_pinHistoryOcrInFlight.clear();
+            pumpPinHistoryOcr();
+            return;
+        }
+        if (!entry->image.isNull()) {
+            scanImage(entry->image);
+            return;
+        }
+        const QByteArray png = entry->png;
+        std::thread([self, cancel, png, scanImage] {
+            QImage image;
+            if (!cancel->load(std::memory_order_acquire)) {
+                try {
+                    image = capture::PinHistory::decodePng(png);
+                } catch (...) {
+                    image = {};
+                }
+            }
+            QMetaObject::invokeMethod(qApp, [self, cancel, image = std::move(image), scanImage]() mutable {
+                if (self && !cancel->load(std::memory_order_acquire))
+                    scanImage(image);
+            }, Qt::QueuedConnection);
+        }).detach();
+        return;
+    }
+
+    const QString diskFolder = !target.captureHistoryId.isEmpty() && m_capture ? m_capture->historyFolder() : QString();
+    const QString diskId = target.captureHistoryId;
+    const QString filePath = target.filePath;
+    std::thread([self, cancel, diskFolder, diskId, filePath, scanImage] {
+        QImage image;
+        if (!cancel->load(std::memory_order_acquire)) {
+            try {
+                if (!diskFolder.isEmpty() && !diskId.isEmpty()) {
+                    if (const auto shot = capture::CaptureHistory::read(diskFolder, diskId)) {
+                        if (const auto rendered = capture::renderHistoryShot(*shot))
+                            image = std::move(rendered->image);
+                    }
+                } else if (!filePath.isEmpty()) {
+                    QImageReader reader(filePath);
+                    reader.setAutoTransform(true);
+                    image = reader.read();
+                }
+            } catch (...) {
+                image = {};
+            }
+        }
+        QMetaObject::invokeMethod(qApp, [self, cancel, image = std::move(image), scanImage]() mutable {
+            if (self && !cancel->load(std::memory_order_acquire))
+                scanImage(image);
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 void CaptureApp::closePinHistory(bool destroy)
 {
     ++m_clipShotFetchGen;
+    m_clipShotRetries = 0;
+    m_clipShotsPending = false;
+    m_clipShotRetryTimer.stop();
+    stopPinHistoryOcr();
     m_clipScreenshots.clear();
+    m_clipImageOcr.clear();
     if (m_pinHistoryModel)
         m_pinHistoryModel->setActive(false);
     if (m_pinHistoryWindow) {
@@ -378,6 +558,20 @@ void CaptureApp::removePinHistoryFromPanel(quint64 memoryId, const QString& capt
         std::erase_if(m_clipScreenshots, [clipId](const CapturePinHistory::ClipScreenshot& s) { return s.clipId == clipId; });
         m_protocol.tool(u"screenshot_history_remove"_s, {{u"id"_s, clipId}});
     }
+    if (memoryId != 0) {
+        const QString prefix = u"mem:%1:"_s.arg(memoryId);
+        for (auto it = m_pinHistoryOcrCache.begin(); it != m_pinHistoryOcrCache.end();) {
+            if (it.key().startsWith(prefix))
+                it = m_pinHistoryOcrCache.erase(it);
+            else
+                ++it;
+        }
+    }
+    if (!diskId.isEmpty())
+        m_pinHistoryOcrCache.remove(u"disk:"_s + diskId);
+    if (clipId > 0)
+        m_pinHistoryOcrCache.remove(u"clip:"_s + QString::number(clipId));
+    stopPinHistoryOcr();
     refreshPinHistoryWindow();
     if (m_idleTrim)
         m_idleTrim->poke();
@@ -385,6 +579,8 @@ void CaptureApp::removePinHistoryFromPanel(quint64 memoryId, const QString& capt
 
 void CaptureApp::clearPinHistoryFromPanel()
 {
+    stopPinHistoryOcr();
+    m_pinHistoryOcrCache.clear();
     if (m_pins) {
         for (capture::PinWindow* pin : m_pins->all()) {
             if (pin && pin->historyId() != 0)

@@ -141,6 +141,14 @@ void CapturePinHistory::setSearchText(const QString& text)
         applyFilter();
 }
 
+void CapturePinHistory::setRecognizing(bool on)
+{
+    if (m_recognizing == on)
+        return;
+    m_recognizing = on;
+    emit stateChanged();
+}
+
 bool CapturePinHistory::matchesFilter(const Entry& entry, const QString& filterMode, const QStringList& terms)
 {
     if (filterMode == u"pins"_s && !entry.pinned)
@@ -196,7 +204,8 @@ QString CapturePinHistory::formatBytes(std::size_t bytes)
 
 void CapturePinHistory::refresh(const capture::PinHistory& history, const std::function<bool(quint64)>& isOpen,
     const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey,
-    const std::vector<ClipScreenshot>& clipShots)
+    const std::vector<ClipScreenshot>& clipShots, const std::vector<ImageOcr>& imageOcr,
+    const QHash<QString, QString>& ocrCache)
 {
     if (!m_active)
         return;
@@ -212,22 +221,74 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
     int restorable = 0;
 
     std::vector<bool> clipConsumed(clipShots.size(), false);
+    const auto timeClose = [](qint64 a, qint64 b) {
+        return a > 0 && b > 0 && std::abs(a - b) <= 5000;
+    };
     const auto attachClip = [&](Entry& row, qint64 createdMs) {
-        if (!row.screenshot || !row.pixelSize.isValid() || createdMs <= 0)
+        if (!row.pixelSize.isValid() || createdMs <= 0)
             return;
-        for (std::size_t i = 0; i < clipShots.size(); ++i) {
-            if (clipConsumed[i])
-                continue;
-            const ClipScreenshot& c = clipShots[i];
-            if (c.pixelSize == row.pixelSize && std::abs(c.createdMs - createdMs) <= 5000) {
-                clipConsumed[i] = true;
+        if (row.screenshot) {
+            // Prefer an unconsumed match so each clipboard screenshot deduplicates cleanly,
+            // but also allow subsequent pins of the same screenshot (#940) to inherit its OCR text
+            // without being starved by clipConsumed.
+            std::optional<std::size_t> unconsumed;
+            std::optional<std::size_t> sharedOcr;
+            for (std::size_t i = 0; i < clipShots.size(); ++i) {
+                const ClipScreenshot& c = clipShots[i];
+                if (c.pixelSize != row.pixelSize
+                    || (!timeClose(c.createdMs, createdMs) && !timeClose(c.usedMs, createdMs)))
+                    continue;
+                if (!clipConsumed[i] && !unconsumed)
+                    unconsumed = i;
+                if (!sharedOcr || (clipShots[*sharedOcr].ocrText.isEmpty() && !c.ocrText.isEmpty()))
+                    sharedOcr = i;
+            }
+            if (unconsumed) {
+                const ClipScreenshot& c = clipShots[*unconsumed];
+                clipConsumed[*unconsumed] = true;
                 row.clipId = c.clipId;
                 if (row.filePath.isEmpty())
                     row.filePath = c.filePath;
-                if (row.ocrText.isEmpty() && !c.ocrText.isEmpty())
+                if (row.ocrText.isEmpty() && !c.ocrText.isEmpty()) {
                     row.ocrText = c.ocrText.simplified();
+                    row.ocrRead = true;
+                } else if (c.ocrRead) {
+                    row.ocrRead = true;
+                }
                 return;
             }
+            if (sharedOcr) {
+                const ClipScreenshot& c = clipShots[*sharedOcr];
+                if (row.filePath.isEmpty())
+                    row.filePath = c.filePath;
+                if (row.ocrText.isEmpty() && !c.ocrText.isEmpty()) {
+                    row.ocrText = c.ocrText.simplified();
+                    row.ocrRead = true;
+                } else if (c.ocrRead) {
+                    row.ocrRead = true;
+                }
+            }
+            return;
+        }
+        // Non-screenshot image pin (e.g. pinned from clipboard): inherit OCR from matching clipboard image.
+        if (row.copiedText.isEmpty() && row.ocrText.isEmpty()) {
+            for (const ImageOcr& img : imageOcr) {
+                if (img.pixelSize == row.pixelSize && !img.ocrText.isEmpty()
+                    && (timeClose(img.createdMs, createdMs) || timeClose(img.usedMs, createdMs))) {
+                    row.ocrText = img.ocrText.simplified();
+                    row.ocrRead = true;
+                    return;
+                }
+            }
+        }
+    };
+
+    const auto attachCachedOcr = [&](Entry& row) {
+        if (row.ocrRead || !row.ocrText.isEmpty() || !row.copiedText.isEmpty())
+            return;
+        if (const auto it = ocrCache.constFind(row.cacheKey); it != ocrCache.constEnd()) {
+            row.ocrText = it->simplified();
+            row.ocrRead = true;
         }
     };
 
@@ -243,12 +304,15 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
             row.key = u"mem:"_s + QString::number(entry->id);
             row.cacheKey = row.key + u":"_s + QString::number(entry->generation);
             row.memoryId = entry->id;
+            row.memoryGeneration = entry->generation;
             row.captureHistoryId = entry->captureHistoryId;
             row.pixelSize = entry->imageSize;
             row.timestampMs = history.order() == capture::PinHistoryOrder::CreatedTime
                 ? entry->createdMs
                 : std::max(entry->createdMs, entry->closedMs);
             row.copiedText = entry->copiedText.simplified().left(80);
+            row.ocrText = entry->ocrText.simplified();
+            row.ocrRead = entry->ocrRead || !row.ocrText.isEmpty();
             row.onScreen = open;
             row.annotated = !entry->project.isEmpty();
             row.diskOnly = false;
@@ -256,6 +320,7 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
             row.screenshot = entry->screenshot && entry->copiedText.isEmpty();
             if (eligible)
                 row.restoreRank = ++restorable;
+            attachCachedOcr(row);
             attachClip(row, entry->createdMs);
 
             keptCacheKeys.insert(row.cacheKey);
@@ -292,6 +357,7 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
                 row.pinned = false;
                 row.screenshot = true;
                 row.restoreRank = ++restorable;
+                attachCachedOcr(row);
                 attachClip(row, summary->createdMs);
 
                 keptCacheKeys.insert(row.cacheKey);
@@ -322,9 +388,11 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
         row.pixelSize = c.pixelSize;
         row.timestampMs = c.createdMs;
         row.ocrText = c.ocrText.simplified();
+        row.ocrRead = c.ocrRead || !row.ocrText.isEmpty();
         row.clipOnly = true;
         row.pinned = false;
         row.screenshot = true;
+        attachCachedOcr(row);
         keptCacheKeys.insert(row.cacheKey);
         if (const auto cached = m_thumbCache.constFind(row.cacheKey); cached != m_thumbCache.constEnd())
             row.thumbnail = *cached;
@@ -391,10 +459,72 @@ void CapturePinHistory::applyFilter()
         startDecode(std::move(decodeQueue));
 }
 
+std::vector<CapturePinHistory::OcrTarget> CapturePinHistory::pendingOcrTargets() const
+{
+    std::vector<OcrTarget> primary;
+    std::vector<OcrTarget> secondary;
+    for (const Entry& item : m_allItems) {
+        if (item.ocrRead || !item.ocrText.isEmpty() || !item.copiedText.isEmpty())
+            continue;
+        const bool inFilter = matchesFilter(item, m_filterMode, {});
+        OcrTarget target;
+        target.key = item.key;
+        target.cacheKey = item.cacheKey;
+        target.memoryId = item.memoryId;
+        target.memoryGeneration = item.memoryGeneration;
+        target.captureHistoryId = item.captureHistoryId;
+        target.filePath = item.filePath;
+        target.inCurrentFilter = inFilter;
+        (inFilter ? primary : secondary).push_back(std::move(target));
+    }
+    primary.insert(primary.end(), std::make_move_iterator(secondary.begin()), std::make_move_iterator(secondary.end()));
+    return primary;
+}
+
+bool CapturePinHistory::applyOcrText(const QString& key, const QString& text)
+{
+    const QString cleaned = text.simplified();
+    Entry* found = nullptr;
+    for (Entry& item : m_allItems) {
+        if (item.key == key) {
+            item.ocrText = cleaned;
+            item.ocrRead = true;
+            found = &item;
+            break;
+        }
+    }
+    if (!found)
+        return false;
+    const QStringList terms = m_searchText.trimmed().split(u' ', Qt::SkipEmptyParts);
+    int visibleRow = -1;
+    for (int i = 0; i < count(); ++i) {
+        if (m_items[static_cast<std::size_t>(i)].key == key) {
+            visibleRow = i;
+            break;
+        }
+    }
+    if (!terms.isEmpty()) {
+        const bool nowMatches = matchesFilter(*found, m_filterMode, terms);
+        if (nowMatches != (visibleRow >= 0)) {
+            if (m_active)
+                applyFilter();
+            return true;
+        }
+    }
+    if (visibleRow >= 0) {
+        m_items[static_cast<std::size_t>(visibleRow)].ocrText = cleaned;
+        m_items[static_cast<std::size_t>(visibleRow)].ocrRead = true;
+        const QModelIndex idx = index(visibleRow);
+        emit dataChanged(idx, idx, {OcrTextRole});
+    }
+    return true;
+}
+
 void CapturePinHistory::releaseThumbnails()
 {
     stopDecode();
     m_thumbCache.clear();
+    m_recognizing = false;
     const bool had = !m_items.empty() || !m_allItems.empty();
     m_allItems.clear();
     if (had) {

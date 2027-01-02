@@ -82,6 +82,7 @@ public:
         QString clipboardOriginId;
         quint32 clipboardSeq = 0;
         PinWindow* pinned = nullptr; // non-null when already pinned on screen
+        std::optional<QList<RedactLine>> read; // prescanned OCR lines, if already scanned
     };
 
     struct Callbacks {

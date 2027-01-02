@@ -112,6 +112,13 @@ quint64 PinHistory::record(PinHistoryEntry entry)
                 existing.pinned = existing.pinned || entry.pinned;
                 existing.sourcePath = std::move(entry.sourcePath);
                 existing.copiedText = std::move(entry.copiedText);
+                if (entry.ocrRead || !entry.ocrText.isEmpty()) {
+                    existing.ocrText = entry.ocrText.simplified();
+                    existing.ocrRead = true;
+                } else {
+                    existing.ocrText.clear();
+                    existing.ocrRead = false;
+                }
                 existing.clipboardOriginId = std::move(entry.clipboardOriginId);
                 if (entry.clipboardSeq != 0)
                     existing.clipboardSeq = entry.clipboardSeq;
@@ -123,6 +130,10 @@ quint64 PinHistory::record(PinHistoryEntry entry)
                 return existing.id;
             }
         }
+    }
+    if (!entry.ocrText.isEmpty()) {
+        entry.ocrText = entry.ocrText.simplified();
+        entry.ocrRead = true;
     }
     entry.id = m_nextId++;
     entry.generation = 1;
@@ -139,7 +150,7 @@ void PinHistory::markPinned(quint64 id)
 }
 
 void PinHistory::markClosed(quint64 id, qint64 closedMs, const QImage& image, const QByteArray& project,
-    std::optional<QPoint> origin, std::optional<QString> sourcePath)
+    std::optional<QPoint> origin, std::optional<QString> sourcePath, std::optional<QString> ocrText)
 {
     PinHistoryEntry* entry = findMutable(id);
     if (!entry)
@@ -151,6 +162,14 @@ void PinHistory::markClosed(quint64 id, qint64 closedMs, const QImage& image, co
         entry->imageSize = image.size();
         entry->png.clear();
         ++entry->generation;
+        if (!ocrText) {
+            entry->ocrText.clear();
+            entry->ocrRead = false;
+        }
+    }
+    if (ocrText) {
+        entry->ocrText = ocrText->simplified();
+        entry->ocrRead = true;
     }
     if (!project.isEmpty() || !image.isNull())
         entry->project = project;
@@ -173,9 +192,23 @@ quint64 PinHistory::updateImage(quint64 id, const QImage& image, const QByteArra
     entry->imageSize = image.size();
     entry->png.clear();
     entry->project = project;
+    entry->ocrText.clear();
+    entry->ocrRead = false;
     const quint64 gen = ++entry->generation;
     prune();
     return gen;
+}
+
+bool PinHistory::setOcrText(quint64 id, quint64 generation, QString text)
+{
+    PinHistoryEntry* entry = findMutable(id);
+    if (!entry || entry->generation != generation)
+        return false;
+    const QString cleaned = text.simplified();
+    const bool changed = !entry->ocrRead || entry->ocrText != cleaned;
+    entry->ocrText = cleaned;
+    entry->ocrRead = true;
+    return changed;
 }
 
 void PinHistory::setEncodedPng(quint64 id, quint64 generation, QByteArray png)

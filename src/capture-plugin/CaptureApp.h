@@ -131,12 +131,16 @@ private:
     void saveCollage(const QImage& whole, bool ask);
     void pinCollage(const QImage& whole);
     void closeCollage(bool destroy = false);
-    // 截图与贴图历史 overview window (#868, #921, CaptureAppPinHistory.cpp).
+    // 截图与贴图历史 overview window (#868, #921, #940, CaptureAppPinHistory.cpp).
     CapturePinHistory& pinHistoryModel();
     void showPinHistory(const QString& initialFilter = {});
     void refreshPinHistoryWindow(bool force = false);
     void fetchClipScreenshots();
+    void schedulePinHistoryOcr();
+    void stopPinHistoryOcr();
+    void pumpPinHistoryOcr();
     void closePinHistory(bool destroy = false);
+    static QString linesToOcrText(const QList<capture::RedactLine>& lines);
     void restorePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
     void copyPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
     void editPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
@@ -302,6 +306,13 @@ private:
     QTimer m_collageKeep; // its layout written down once the user has stopped changing it
     std::unique_ptr<CapturePinHistory> m_pinHistoryModel;
     std::vector<CapturePinHistory::ClipScreenshot> m_clipScreenshots;
+    std::vector<CapturePinHistory::ImageOcr> m_clipImageOcr;
+    QHash<QString, QString> m_pinHistoryOcrCache; // cacheKey -> simplified OCR text while running (#940)
+    std::shared_ptr<std::atomic<bool>> m_pinHistoryOcrCancel;
+    QString m_pinHistoryOcrInFlight;
+    QTimer m_clipShotRetryTimer;
+    int m_clipShotRetries = 0;
+    bool m_clipShotsPending = false;
     quint64 m_clipShotFetchGen = 0;
     std::unique_ptr<WindowFrame> m_pinHistoryFrame;
     QPointer<QQuickWindow> m_pinHistoryWindow;

@@ -622,7 +622,9 @@ Window {
                 text: !window.history.historyEnabled && !window.hasAnyItems
                     ? qsTr("在“截图设置 › 贴图”里开启保留张数后，关掉的贴图和截图会列在这里，方便直接找回或删除。")
                     : window.searching
-                        ? qsTr("换个关键词试试，或切换到“全部”查看所有记录。")
+                        ? (window.history.recognizing
+                            ? qsTr("正在识别图中文字，结果会自动显示…")
+                            : qsTr("换个关键词试试，或切换到“全部”查看所有记录。"))
                         : window.hasAnyItems
                             ? qsTr("可以切换到“全部”查看其余截图与贴图。")
                             : window.history.pinsOnly

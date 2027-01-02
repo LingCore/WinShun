@@ -36,6 +36,7 @@ class CapturePinHistory : public QAbstractListModel {
     Q_PROPERTY(QString hotkeyText READ hotkeyText NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterChanged FINAL)
     Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY filterChanged FINAL)
+    Q_PROPERTY(bool recognizing READ recognizing NOTIFY stateChanged FINAL)
 
 public:
     enum Role {
@@ -61,6 +62,28 @@ public:
         QString ocrText;
         QSize pixelSize;
         qint64 createdMs = 0;
+        qint64 usedMs = 0;
+        bool ocrRead = false;
+    };
+
+    // OCR text from non-screenshot clipboard images: used solely to attach text
+    // to matching pinned clipboard entries, never added as standalone cards (#940).
+    struct ImageOcr {
+        QSize pixelSize;
+        qint64 createdMs = 0;
+        qint64 usedMs = 0;
+        QString ocrText;
+    };
+
+    // Unread image entry waiting for on-demand OCR while the panel is open (#940).
+    struct OcrTarget {
+        QString key;
+        QString cacheKey;
+        quint64 memoryId = 0;
+        quint64 memoryGeneration = 0;
+        QString captureHistoryId;
+        QString filePath;
+        bool inCurrentFilter = false;
     };
 
     struct PreviewEntry {
@@ -100,17 +123,26 @@ public:
     void setFilterMode(const QString& mode);
     QString searchText() const { return m_searchText; }
     void setSearchText(const QString& text);
+    bool recognizing() const { return m_recognizing; }
+    void setRecognizing(bool on);
 
     // Inactive while the panel window is hidden: release cached thumbnails and
     // ignore passive refresh() calls so idle memory and background decoding stay zero.
     void setActive(bool on);
 
     // Rebuilds the view model from live PinHistory + optional on-disk CaptureHistory
-    // + optional host clipboard screenshots (with OCR text).
+    // + optional host clipboard screenshots & clipboard image OCR + plugin OCR cache.
     // Reuses cached thumbnails for unchanged entries and decodes missing ones asynchronously.
     void refresh(const capture::PinHistory& history, const std::function<bool(quint64)>& isOpen,
         const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey,
-        const std::vector<ClipScreenshot>& clipShots = {});
+        const std::vector<ClipScreenshot>& clipShots = {}, const std::vector<ImageOcr>& imageOcr = {},
+        const QHash<QString, QString>& ocrCache = {});
+
+    // Image entries still lacking OCR text, prioritizing entries in the active filter tab.
+    std::vector<OcrTarget> pendingOcrTargets() const;
+
+    // Applies recognized OCR text in place and updates active search results live.
+    bool applyOcrText(const QString& key, const QString& text);
 
     // Releases all rows and cached thumbnails when the window is hidden/destroyed.
     void releaseThumbnails();
@@ -155,6 +187,7 @@ private:
         QString key;
         QString cacheKey;
         quint64 memoryId = 0;
+        quint64 memoryGeneration = 0;
         QString captureHistoryId;
         qint64 clipId = 0;
         QString filePath;
@@ -163,6 +196,7 @@ private:
         qint64 timestampMs = 0;
         QString copiedText;
         QString ocrText;
+        bool ocrRead = false;
         bool onScreen = false;
         bool annotated = false;
         bool diskOnly = false;
@@ -206,6 +240,7 @@ private:
     QString m_hotkeyText;
     QString m_filterMode = QStringLiteral("all");
     QString m_searchText;
+    bool m_recognizing = false;
     std::atomic<quint64> m_loadToken {0};
     std::jthread m_loader;
 };

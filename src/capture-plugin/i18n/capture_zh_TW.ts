@@ -3573,6 +3573,10 @@
         <translation>在「截圖設定 › 貼圖」裡開啟保留張數後，關掉的貼圖和截圖會列在這裡，方便直接找回或刪除。</translation>
     </message>
     <message>
+        <source>正在识别图中文字，结果会自动显示…</source>
+        <translation>正在辨識圖中文字，結果會自動顯示…</translation>
+    </message>
+    <message>
         <source>换个关键词试试，或切换到“全部”查看所有记录。</source>
         <translation>換個關鍵詞試試，或切換到「全部」檢視所有記錄。</translation>
     </message>

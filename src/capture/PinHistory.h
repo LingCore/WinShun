@@ -37,6 +37,8 @@ struct PinHistoryEntry {
     bool pinned = false; // true once the entry is, or was, a pin on screen
     QString sourcePath; // original writable image file path (#427), if any
     QString copiedText; // copied-text pin payload (#388), if any
+    QString ocrText; // recognized text inside image, for history search (#940)
+    bool ocrRead = false; // true once OCR has completed for the current pixels
     QString captureHistoryId; // on-disk CaptureHistory id, for deduplication
     QString clipboardOriginId; // WinShun capture origin id placed on clipboard
     quint32 clipboardSeq = 0; // clipboard sequence number when captured from clipboard
@@ -92,13 +94,17 @@ public:
     void markPinned(quint64 id);
 
     // Records that a pin closed: stamps `closedMs`, optionally refreshes its
-    // edited/transformed image, project, origin and sourcePath.
+    // edited/transformed image, project, origin, sourcePath and recognized OCR text.
     void markClosed(quint64 id, qint64 closedMs, const QImage& image = {}, const QByteArray& project = {},
-        std::optional<QPoint> origin = std::nullopt, std::optional<QString> sourcePath = std::nullopt);
+        std::optional<QPoint> origin = std::nullopt, std::optional<QString> sourcePath = std::nullopt,
+        std::optional<QString> ocrText = std::nullopt);
 
     // Updates an existing entry's pixels/project (e.g. after editing a pin in place).
     // Returns the new generation (0 if `id` is not found).
     quint64 updateImage(quint64 id, const QImage& image, const QByteArray& project);
+
+    // Stores recognized OCR text and marks the entry read when `generation` still matches.
+    bool setOcrText(quint64 id, quint64 generation, QString text);
 
     // Stores the background-encoded PNG and releases the uncompressed QImage when
     // `generation` still matches the entry's current generation.

@@ -196,6 +196,12 @@ int runPinHistory(const QStringList& args)
     settle(window);
     check(model.count() == 1, u"#921: OCR search narrows to matching screenshot (count=%1)"_s.arg(model.count()));
     shot(u"search"_s);
+    model.setSearchText(u"PendingOcrTerm"_s);
+    model.setRecognizing(true);
+    settle(window);
+    check(model.count() == 0 && model.recognizing(), u"#940: recognizing hint displays while searching unread entries"_s);
+    shot(u"recognizing"_s);
+    model.setRecognizing(false);
     model.setSearchText({});
     model.setFilterMode(u"all"_s);
 

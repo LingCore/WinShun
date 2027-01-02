@@ -3575,6 +3575,10 @@ Esc — отмена</translation>
         <translation>Включите хранение истории в «Настройки снимков › Закрепления», чтобы просматривать и удалять записи здесь.</translation>
     </message>
     <message>
+        <source>正在识别图中文字，结果会自动显示…</source>
+        <translation>Распознавание текста на изображениях — совпадения появятся автоматически…</translation>
+    </message>
+    <message>
         <source>换个关键词试试，或切换到“全部”查看所有记录。</source>
         <translation>Попробуйте другой запрос или переключитесь на «Все».</translation>
     </message>

@@ -610,6 +610,81 @@ private slots:
         model.setFilterMode(u"all"_s);
         QCOMPARE(model.count(), 4);
     }
+
+    // Regression for #940: duplicate pins, usedMs matching, non-screenshot clipboard pins,
+    // PinHistory OCR retention across generation changes, and live on-demand OCR updates.
+    void duplicatePinsShareMatchedClipOcr()
+    {
+        PinHistory history;
+        history.setLimit(10);
+        const QByteArray shotPng = PinHistory::encodePng(solidImage({612, 60}, Qt::white));
+        const QByteArray clipPinPng = PinHistory::encodePng(solidImage({320, 120}, Qt::lightGray));
+        const QByteArray localPng = PinHistory::encodePng(solidImage({469, 227}, Qt::white));
+        QVERIFY(!shotPng.isEmpty() && !clipPinPng.isEmpty() && !localPng.isEmpty());
+
+        // 1. PinHistory OCR storage + generation guard + updateImage/markClosed semantics.
+        const quint64 firstPin = history.record({.png = shotPng, .screenshot = true, .pinned = true, .createdMs = 10'000, .closedMs = 10'500});
+        const quint64 secondPin = history.record({.png = shotPng, .screenshot = true, .pinned = true, .createdMs = 11'000, .closedMs = 11'500});
+        const quint64 clipboardPin = history.record({.png = clipPinPng, .screenshot = false, .pinned = true, .createdMs = 20'000, .closedMs = 20'500});
+        const quint64 localPin = history.record({.png = localPng, .screenshot = true, .pinned = true, .createdMs = 30'000, .closedMs = 30'500});
+        QVERIFY(firstPin != 0 && secondPin != 0 && clipboardPin != 0 && localPin != 0);
+
+        // Stale generation OCR is ignored; matching generation is persisted and cleared on pixel edit.
+        const quint64 gen1 = history.generationOf(localPin);
+        QVERIFY(!history.setOcrText(localPin, gen1 + 9, u"stale"_s));
+        QVERIFY(history.setOcrText(localPin, gen1, u"  hello   world  "_s));
+        QCOMPARE(history.find(localPin)->ocrText, u"hello world"_s);
+        QVERIFY(history.find(localPin)->ocrRead);
+        history.markClosed(localPin, 31'000); // no pixel change preserves OCR
+        QCOMPARE(history.find(localPin)->ocrText, u"hello world"_s);
+        QVERIFY(history.find(localPin)->ocrRead);
+        const quint64 gen2 = history.updateImage(localPin, solidImage({469, 227}, Qt::yellow), {});
+        QVERIFY(gen2 > gen1);
+        QVERIFY(history.find(localPin)->ocrText.isEmpty());
+        QVERIFY(!history.find(localPin)->ocrRead);
+
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString clipFile = temp.filePath(u"dup.png"_s);
+        QVERIFY(solidImage({612, 60}, Qt::white).save(clipFile, "PNG"));
+
+        ws::captureplugin::CapturePinHistory model;
+        // Host ClipStore deduplicated the repeated screenshot: createdMs is old (1000),
+        // while usedMs (10200) matches both pins taken around t=10000..11000.
+        std::vector<ws::captureplugin::CapturePinHistory::ClipScreenshot> clips {
+            {77, clipFile, u"Loaded Winsock delay-load crash"_s, {612, 60}, 1'000, 10'200, true},
+        };
+        std::vector<ws::captureplugin::CapturePinHistory::ImageOcr> imageOcr {
+            {{320, 120}, 2'000, 20'100, u"Clipboard diagram alpha"_s},
+            {{800, 600}, 5'000, 5'000, u"Unpinned clipboard image must not appear"_s},
+        };
+        model.refresh(history, [](quint64) { return false; }, {}, {}, u"F3"_s, clips, imageOcr);
+        QCOMPARE(model.totalCount(), 4); // single clip deduplicated; unpinned imageOcr never adds cards
+
+        model.setFilterMode(u"pins"_s);
+        model.setSearchText(u"load"_s);
+        QCOMPARE(model.count(), 2); // BOTH #1 and #2 match "load"
+
+        // Non-screenshot clipboard pin inherits OCR from imageOcr and is searchable under pins.
+        model.setSearchText(u"diagram"_s);
+        QCOMPARE(model.count(), 1);
+
+        // Unread localPin (no host clip match) is queued for on-demand OCR and updates active search live.
+        const auto pending = model.pendingOcrTargets();
+        QCOMPARE(pending.size(), std::size_t {1});
+        QCOMPARE(pending.front().memoryId, localPin);
+        QVERIFY(pending.front().inCurrentFilter);
+
+        model.setSearchText(u"关注"_s);
+        QCOMPARE(model.count(), 0);
+        model.setRecognizing(true);
+        QVERIFY(model.recognizing());
+        QVERIFY(model.applyOcrText(pending.front().key, u"+ 关注"_s));
+        model.setRecognizing(false);
+        QCOMPARE(model.count(), 1);
+        QCOMPARE(model.data(model.index(0), ws::captureplugin::CapturePinHistory::OcrTextRole).toString(), u"+ 关注"_s);
+        QVERIFY(model.pendingOcrTargets().empty());
+    }
 };
 
 QTEST_MAIN(PinHistoryTest)

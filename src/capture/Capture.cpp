@@ -2322,6 +2322,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
             .clipboardOriginId = m_lastClipboardId,
             .clipboardSeq = m_lastClipboardSequence,
             .pinned = pinned,
+            .read = read,
         });
     }
 }

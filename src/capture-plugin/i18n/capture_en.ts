@@ -3575,6 +3575,10 @@ For a precise crop, click Edit and drag an edge of the image.</translation>
         <translation>Enable history retention under Screenshot settings › Pins to see closed pins and captures here for quick restore or removal.</translation>
     </message>
     <message>
+        <source>正在识别图中文字，结果会自动显示…</source>
+        <translation>Reading text in images; matching items will appear automatically…</translation>
+    </message>
+    <message>
         <source>换个关键词试试，或切换到“全部”查看所有记录。</source>
         <translation>Try another word, or switch to All to see every item.</translation>
     </message>
