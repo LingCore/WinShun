@@ -216,6 +216,7 @@ void Clock::clear(bool notifyReceiver)
     receiver = nullptr;
     unavailableSince.reset();
     watchdog.reset();
+    lastRefreshIntervalMs = 0;
 }
 
 DWORD Clock::currentShell() const
@@ -468,7 +469,8 @@ void Clock::tick()
         return;
     }
     watchdog.sent(now);
-    const int interval = (top + bottom).contains(u's') ? 1000 : 30000;
+    const int interval = Planner::clockRefreshIntervalMs(top, bottom);
+    lastRefreshIntervalMs = interval;
     timer.start(interval - int(current.toMSecsSinceEpoch() % interval));
 }
 

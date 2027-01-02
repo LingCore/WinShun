@@ -27,6 +27,7 @@ public:
     void stop();
     bool underPointer() const;
     HWND windowHandle() const { return sender; }
+    int refreshIntervalMs() const { return lastRefreshIntervalMs; }
 signals:
     void approached();
     void pressed(bool settings);
@@ -61,5 +62,6 @@ private:
     QVariantMap prefs;
     QString issue;
     Hooks hooks;
+    int lastRefreshIntervalMs = 0;
 };
 } // namespace ws::calendar

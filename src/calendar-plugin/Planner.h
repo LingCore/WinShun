@@ -49,6 +49,8 @@ public:
     Q_INVOKABLE void openCalendar(const QString& iso = {}) const;
     Q_INVOKABLE QString format(const QString& pattern) const;
     static QString clockText(const QDateTime& now, const QString& pattern);
+    static bool clockShowsSeconds(const QString& pattern);
+    static int clockRefreshIntervalMs(const QString& top, const QString& bottom);
     Q_INVOKABLE bool configure(const QJsonObject& values);
     Q_INVOKABLE bool save(int index, const QJsonObject& values);
     Q_INVOKABLE bool remove(int index);

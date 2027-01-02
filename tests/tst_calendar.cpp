@@ -841,6 +841,36 @@ private slots:
         QVERIFY(p.remove(2));
         QCOMPARE(p.dueAlertsAt(nextDay).size(), 0);
     }
+
+    void clockRefreshIntervalIgnoresTokensAndQuotedLiterals()
+    {
+        Clock::Hooks hooks;
+        hooks.taskbarProcess = []() -> DWORD { return 601; };
+        hooks.endpoint = [](DWORD) -> HWND { return reinterpret_cast<HWND>(static_cast<uintptr_t>(0x60601)); };
+        hooks.send = [](HWND, HWND, link::Face*) { return true; };
+
+        Clock clock(std::move(hooks));
+        const auto applyAndRead = [&](const QString& top, const QString& bottom) {
+            clock.apply({{u"enabled"_s, true}, {u"top"_s, top}, {u"bottom"_s, bottom}, {u"font"_s, 0}, {u"tone"_s, 0}});
+            return clock.refreshIntervalMs();
+        };
+
+        // Built-in preset M/d {lunar_short} contains 's' inside the token name, not as seconds format.
+        QVERIFY(!Planner::clockShowsSeconds(u"M/d {lunar_short}"_s));
+        QVERIFY(!Planner::clockShowsSeconds(u"HH:mm 'z'"_s));
+        QVERIFY(Planner::clockShowsSeconds(u"HH:mm:ss"_s));
+        QVERIFY(Planner::clockShowsSeconds(u"HH:mm z"_s));
+        QCOMPARE(applyAndRead(u"HH:mm"_s, u"M/d {lunar_short}"_s), 30000);
+        QCOMPARE(applyAndRead(u"HH:mm"_s, u"'{lunar_short}' M/d"_s), 30000);
+        QCOMPARE(applyAndRead(u"HH:mm 'sec'"_s, u"M/d ddd"_s), 30000);
+        QCOMPARE(applyAndRead(u"HH:mm 'it''s'"_s, u"M/d"_s), 30000);
+        // Unquoted seconds / sub-seconds (including after escaped quotes or on the second line) tick every second.
+        QCOMPARE(applyAndRead(u"HH:mm:ss"_s, u"M/d ddd"_s), 1000);
+        QCOMPARE(applyAndRead(u"HH:mm"_s, u"H:m:s"_s), 1000);
+        QCOMPARE(applyAndRead(u"HH:mm 'unclosed"_s, u"HH:mm:ss"_s), 1000);
+        QCOMPARE(applyAndRead(u"HH:mm ''s''"_s, u"M/d"_s), 1000);
+        QCOMPARE(applyAndRead(u"HH:mm:ss.zzz"_s, u"M/d"_s), 1000);
+    }
 };
 
 QTEST_GUILESS_MAIN(CalendarTest)
