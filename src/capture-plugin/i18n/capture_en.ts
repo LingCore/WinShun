@@ -4064,8 +4064,16 @@ The unfinished recording is kept at: %1</translation>
         <translation>MP4 video</translation>
     </message>
     <message>
+        <source>MP4 视频（H.264，自动优先使用显卡硬件加速）</source>
+        <translation>MP4 video (H.264, automatically uses GPU hardware acceleration when available)</translation>
+    </message>
+    <message>
         <source>GIF 动图</source>
         <translation>Animated GIF</translation>
+    </message>
+    <message>
+        <source>GIF 动图（不含音频，适合短小操作演示）</source>
+        <translation>Animated GIF (no audio, best for short demos)</translation>
     </message>
     <message>
         <source>已暂停 · %1</source>
@@ -5357,8 +5365,16 @@ Click Edit (Enter), then drag an edge to crop or use the redaction tool.</transl
         <translation>This computer could not keep up with %1 fps: about %2 fps were recorded. Next time, choose “High” quality or a lower frame rate.</translation>
     </message>
     <message>
+        <source>这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒（本次使用软件编码）。下次可以把画质换成“高清”，或选低一档的帧率。</source>
+        <translation>This computer could not keep up with %1 fps: about %2 fps were recorded (using software encoding). Next time, choose “High” quality or a lower frame rate.</translation>
+    </message>
+    <message>
         <source>这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒。下次可以选低一档的帧率。</source>
         <translation>This computer could not keep up with %1 fps: about %2 fps were recorded. Next time, choose a lower frame rate.</translation>
+    </message>
+    <message>
+        <source>这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒（本次使用软件编码）。下次可以选低一档的帧率，或检查显卡驱动后重试。</source>
+        <translation>This computer could not keep up with %1 fps: about %2 fps were recorded (using software encoding). Next time, choose a lower frame rate or check your graphics driver.</translation>
     </message>
     <message>
         <source>选择录屏保存文件夹</source>

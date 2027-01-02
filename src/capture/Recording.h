@@ -120,6 +120,11 @@ int sharpScale(QSize region, int fps);
 // 0 where it kept up.
 int fallenShortFps(quint64 frames, qint64 elapsedMs, int fps);
 
+// True where the completed recording is known to have used CPU software
+// encoding rather than a GPU encoder (leaves third-party GPU drivers that omit
+// MFT_ENUM_HARDWARE_URL_Attribute unflagged).
+bool isConfirmedSoftwareEncoder(const Progress& progress);
+
 // The H.264 quantizer (0–51, lower is closer to the screen) that goes with an
 // encoder quality: 25, 22, 19 and 16 for kQualities. NVIDIA's encoder works
 // out the same one from the quality; it is given outright for an encoder

@@ -162,6 +162,15 @@ int fallenShortFps(quint64 frames, qint64 elapsedMs, int fps)
     return came < fps * 0.9 ? std::max(1, qRound(came)) : 0;
 }
 
+bool isConfirmedSoftwareEncoder(const Progress& progress)
+{
+    if (progress.hardware)
+        return false;
+    return progress.encoder.startsWith(u"H264 Encoder MFT"_s)
+        || progress.encoder.startsWith(u"Media Foundation / software"_s)
+        || progress.encoder.contains(u"NV12 on the CPU"_s);
+}
+
 namespace {
 
 constexpr qint64 kSecond = 10'000'000;
@@ -564,28 +573,37 @@ public:
         } else {
             m_staging = graphics.texture(m_size, DXGI_FORMAT_B8G8R8A8_UNORM, true); // the CPU converts (#214)
         }
-        // Inspect the selected transform; requesting hardware is not proof
-        // that the sink writer actually found a hardware encoder.
+        // Inspect the selected video encoder transform; requesting hardware is
+        // not proof that the sink writer actually found a hardware encoder.
         if (auto extended = m_writer.try_as<IMFSinkWriterEx>()) {
+            QString fallbackName;
             for (DWORD i = 0; i < 8; ++i) {
                 GUID category {};
                 winrt::com_ptr<IMFTransform> transform;
                 if (FAILED(extended->GetTransformForStream(m_video, i, &category, transform.put())))
                     break;
+                const bool isVideoEncoder = (category == MFT_CATEGORY_VIDEO_ENCODER);
                 winrt::com_ptr<IMFAttributes> attrs;
                 if (SUCCEEDED(transform->GetAttributes(attrs.put()))) {
                     UINT32 length = 0;
                     if (SUCCEEDED(attrs->GetStringLength(MFT_FRIENDLY_NAME_Attribute, &length))) {
                         std::wstring name(length + 1, L'\0');
-                        if (SUCCEEDED(attrs->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(), length + 1, &length)))
-                            encoder = QString::fromWCharArray(name.c_str());
+                        if (SUCCEEDED(attrs->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(), length + 1, &length))) {
+                            const QString friendly = QString::fromWCharArray(name.c_str());
+                            if (isVideoEncoder)
+                                encoder = friendly;
+                            else if (fallbackName.isEmpty())
+                                fallbackName = friendly;
+                        }
                     }
-                    if (SUCCEEDED(attrs->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length)))
+                    if (isVideoEncoder && SUCCEEDED(attrs->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length)))
                         actualHardware = true;
                 }
-                if (category == MFT_CATEGORY_VIDEO_ENCODER)
+                if (isVideoEncoder)
                     rate += held(transform.try_as<ICodecAPI>().get());
             }
+            if (encoder.isEmpty())
+                encoder = fallbackName;
         }
         if (encoder.isEmpty())
             encoder = hardware ? u"Media Foundation / D3D11"_s : u"Media Foundation / software"_s;

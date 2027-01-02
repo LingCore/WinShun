@@ -4062,8 +4062,16 @@
         <translation>MP4 影片</translation>
     </message>
     <message>
+        <source>MP4 视频（H.264，自动优先使用显卡硬件加速）</source>
+        <translation>MP4 影片（H.264，自動優先使用顯示卡硬體加速）</translation>
+    </message>
+    <message>
         <source>GIF 动图</source>
         <translation>GIF 動圖</translation>
+    </message>
+    <message>
+        <source>GIF 动图（不含音频，适合短小操作演示）</source>
+        <translation>GIF 動圖（不含音訊，適合短小操作示範）</translation>
     </message>
     <message>
         <source>已暂停 · %1</source>
@@ -5355,8 +5363,16 @@
         <translation>這臺電腦沒跟上 %1 幀/秒，實際約 %2 幀/秒。下次可以把畫質換成「高畫質」，或選低一檔的幀率。</translation>
     </message>
     <message>
+        <source>这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒（本次使用软件编码）。下次可以把画质换成“高清”，或选低一档的帧率。</source>
+        <translation>這臺電腦沒跟上 %1 幀/秒，實際約 %2 幀/秒（本次使用軟體編碼）。下次可以把畫質換成「高畫質」，或選低一檔的幀率。</translation>
+    </message>
+    <message>
         <source>这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒。下次可以选低一档的帧率。</source>
         <translation>這臺電腦沒跟上 %1 幀/秒，實際約 %2 幀/秒。下次可以選低一檔的幀率。</translation>
+    </message>
+    <message>
+        <source>这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒（本次使用软件编码）。下次可以选低一档的帧率，或检查显卡驱动后重试。</source>
+        <translation>這臺電腦沒跟上 %1 幀/秒，實際約 %2 幀/秒（本次使用軟體編碼）。下次可以選低一檔的幀率，或檢查顯示卡驅動程式後重試。</translation>
     </message>
     <message>
         <source>选择录屏保存文件夹</source>

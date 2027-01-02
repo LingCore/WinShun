@@ -1028,6 +1028,27 @@ private slots:
         QVERIFY(shaded.id != masked.id && masked.id != mono.id);
     }
 
+    void confirmedSoftwareEncoderDetection()
+    {
+        Progress p;
+        p.hardware = false;
+        p.encoder = u"H264 Encoder MFT"_s;
+        QVERIFY(isConfirmedSoftwareEncoder(p));
+        p.encoder = u"H264 Encoder MFT (no D3D11 video: NV12 on the CPU)"_s;
+        QVERIFY(isConfirmedSoftwareEncoder(p));
+        p.encoder = u"Media Foundation / software"_s;
+        QVERIFY(isConfirmedSoftwareEncoder(p));
+        // A vendor GPU MFT that omits MFT_ENUM_HARDWARE_URL_Attribute must not be mislabeled as CPU software.
+        p.encoder = u"NVIDIA H.264 Encoder MFT"_s;
+        QVERIFY(!isConfirmedSoftwareEncoder(p));
+        p.encoder = u"Media Foundation / D3D11"_s;
+        QVERIFY(!isConfirmedSoftwareEncoder(p));
+        // Hardware-flagged MFT is never reported as software.
+        p.hardware = true;
+        p.encoder = u"H264 Encoder MFT"_s;
+        QVERIFY(!isConfirmedSoftwareEncoder(p));
+    }
+
 };
 
 int main(int argc, char** argv)

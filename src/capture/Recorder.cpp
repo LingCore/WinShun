@@ -588,13 +588,19 @@ void Recorder::completed(const recording::Result& result, Outcome outcome)
     m_error = result.error;
     // Never silently less than what was chosen: said here, and in the log
     // (RecordingWorker) with what refused.
+    const bool softwareUsed = recording::isConfirmedSoftwareEncoder(result) || m_compatibilityFallback;
     QStringList advice;
     if (outcome.askedScale == 2 && result.scale == 1 && result.frames)
         advice += tr("这台电脑录不了 2 倍尺寸，这一段按原尺寸保存。");
-    if (outcome.achievedFps && result.scale == 2)
-        advice += tr("这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒。下次可以把画质换成“高清”，或选低一档的帧率。").arg(frameRate()).arg(outcome.achievedFps);
-    else if (outcome.achievedFps)
-        advice += tr("这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒。下次可以选低一档的帧率。").arg(frameRate()).arg(outcome.achievedFps);
+    if (outcome.achievedFps && result.scale == 2) {
+        advice += softwareUsed
+            ? tr("这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒（本次使用软件编码）。下次可以把画质换成“高清”，或选低一档的帧率。").arg(frameRate()).arg(outcome.achievedFps)
+            : tr("这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒。下次可以把画质换成“高清”，或选低一档的帧率。").arg(frameRate()).arg(outcome.achievedFps);
+    } else if (outcome.achievedFps) {
+        advice += softwareUsed
+            ? tr("这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒（本次使用软件编码）。下次可以选低一档的帧率，或检查显卡驱动后重试。").arg(frameRate()).arg(outcome.achievedFps)
+            : tr("这台电脑没跟上 %1 帧/秒，实际约 %2 帧/秒。下次可以选低一档的帧率。").arg(frameRate()).arg(outcome.achievedFps);
+    }
     m_advice = advice.join(u'\n');
     m_stage = result.error.isEmpty() && !result.path.isEmpty() ? Done : Failed;
     if (discarded || (!result.frames && result.error.isEmpty())) {

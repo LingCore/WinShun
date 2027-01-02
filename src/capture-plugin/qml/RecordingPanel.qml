@@ -131,6 +131,8 @@ Window {
                     Accessible.role: Accessible.RadioButton
                     autoExclusive: true
                     Accessible.name: qsTr("MP4 视频")
+                    tip: qsTr("MP4 视频（H.264，自动优先使用显卡硬件加速）")
+                    tipsEnabled: panel.ready
                     onClicked: panel.recorder.format = Recorder.Mp4
                 }
                 RecordingButton {
@@ -141,6 +143,8 @@ Window {
                     Accessible.role: Accessible.RadioButton
                     autoExclusive: true
                     Accessible.name: qsTr("GIF 动图")
+                    tip: qsTr("GIF 动图（不含音频，适合短小操作演示）")
+                    tipsEnabled: panel.ready
                     onClicked: panel.recorder.format = Recorder.Gif
                 }
             }
