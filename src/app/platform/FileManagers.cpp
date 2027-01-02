@@ -249,9 +249,12 @@ bool isXYplorerFree(const std::wstring& exe)
 
 // Whether `window` is the main window of an XYplorer (both 32-bit VB6 and
 // 64-bit twinBASIC use ThunderRT6FormDC, owned by the runtime's ThunderRT6Main
-// window or unowned, while XYplorer's own dialogs are owned by the form).
+// window or unowned, while XYplorer's own dialogs are owned by the form and
+// floating helpers carry WS_EX_TOOLWINDOW).
 bool isXYplorerMain(HWND window)
 {
+    if (::GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)
+        return false;
     const HWND owner = ::GetWindow(window, GW_OWNER);
     wchar_t name[32] {};
     if (owner && (::GetClassNameW(owner, name, static_cast<int>(std::size(name))) == 0 || ::wcscmp(name, L"ThunderRT6Main") != 0))
@@ -270,27 +273,45 @@ HWND xyplorerRuntimeWindow()
     return nullptr;
 }
 
-// The main window of an XYplorer in front of the others; null when none is open.
-HWND xyplorerWindow()
+// XYplorer main windows front-to-back (`visibleOnly`: skip tray-hidden windows).
+std::vector<HWND> xyplorerWindows(bool visibleOnly = true)
 {
-    HWND found = nullptr;
+    struct Search {
+        bool visibleOnly;
+        std::vector<HWND> found;
+    } search {visibleOnly, {}};
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) -> BOOL {
-            if (!::IsWindowVisible(hwnd) || kindOf(hwnd) != Kind::XYplorer)
-                return TRUE;
-            *reinterpret_cast<HWND*>(param) = hwnd;
-            return FALSE;
+            auto& search = *reinterpret_cast<Search*>(param);
+            if ((!search.visibleOnly || ::IsWindowVisible(hwnd)) && kindOf(hwnd) == Kind::XYplorer)
+                search.found.push_back(hwnd);
+            return TRUE;
         },
-        reinterpret_cast<LPARAM>(&found));
-    return found;
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
+
+// Allows a running XYplorer instance to take foreground during CLI hand-over.
+void letXYplorerToFront(const std::vector<HWND>& windows)
+{
+    for (const HWND window : windows) {
+        DWORD pid = 0;
+        if (::GetWindowThreadProcessId(window, &pid) && pid) {
+            ::AllowSetForegroundWindow(pid);
+            return;
+        }
+    }
 }
 
 std::wstring xyplorerProgram()
 {
     if (std::wstring program = programOf(xyplorerRuntimeWindow()); !program.empty())
         return remembering("XYplorer", std::move(program));
-    if (std::wstring program = programOf(xyplorerWindow()); !program.empty())
-        return remembering("XYplorer", std::move(program));
+    // Covers 64-bit twinBASIC (28.x) even when hidden in the tray (no ThunderRT6Main).
+    for (const HWND window : xyplorerWindows(false)) {
+        if (std::wstring program = programOf(window); !program.empty())
+            return remembering("XYplorer", std::move(program));
+    }
     for (const wchar_t* key : {L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\XYplorer.exe",
              L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\XYplorerFree.exe"}) {
         for (std::wstring exe : {registryText(HKEY_CURRENT_USER, key, nullptr),
@@ -380,6 +401,62 @@ XYplorerAsked askXYplorer(HWND window, const std::function<std::wstring(const st
         qWarning() << "XYplorer took more than" << kXYplorerWait << "ms over a script";
     }
     return asked;
+}
+
+// Executes a navigation script (which must end with `copydata <ours>, 'ok', 0;`)
+// against the frontmost responsive XYplorer main window (#941). Because XYplorer
+// returns TRUE from WM_COPYDATA even when it ignores a script (Free edition,
+// scripting off, modal dialog, or a non-main window), only an explicit "ok"
+// reply — or ERROR_TIMEOUT while a slow folder loads — counts as handled.
+bool runXYplorerScript(QLatin1StringView action, const std::vector<HWND>& windows, const std::wstring& exe,
+    const std::function<std::wstring(const std::wstring& ours)>& makeScript, HWND* usedWindow = nullptr,
+    bool fallbackToCli = true)
+{
+    if (windows.empty())
+        return false;
+    if (isXYplorerFree(exe)) {
+        if (diagnostics::enabled()) {
+            diagnostics::record(u"xyplorer-navigate"_s,
+                {{u"action"_s, action}, {u"windows"_s, static_cast<qint64>(windows.size())},
+                    {u"reason"_s, u"free-edition"_s}, {u"fallback"_s, fallbackToCli}});
+        }
+        return false;
+    }
+    DWORD lastError = ERROR_SUCCESS;
+    bool lastElevated = false;
+    bool lastDelivered = false;
+    for (const HWND window : windows) {
+        lastElevated = integrity::higherThanOurs(window);
+        const XYplorerAsked asked = askXYplorer(window, makeScript, false);
+        lastError = asked.error;
+        lastDelivered = asked.delivered;
+        if ((asked.delivered && asked.answer == L"ok") || asked.error == ERROR_TIMEOUT) {
+            if (usedWindow)
+                *usedWindow = window;
+            return true;
+        }
+    }
+    const QString reason = lastError == ERROR_ACCESS_DENIED ? u"access-denied"_s
+        : lastDelivered                                     ? u"no-ack"_s
+                                                            : u"send-failed"_s;
+    qWarning().noquote() << u"XYplorer did not execute %1 script (%2, error=%3, elevated=%4, windows=%5)%6"_s
+                                .arg(action, reason)
+                                .arg(lastError)
+                                .arg(lastElevated)
+                                .arg(windows.size())
+                                .arg(fallbackToCli ? u"; falling back to command line"_s : QString());
+    if (diagnostics::enabled()) {
+        diagnostics::record(u"xyplorer-navigate"_s,
+            {{u"action"_s, action}, {u"windows"_s, static_cast<qint64>(windows.size())},
+                {u"reason"_s, reason}, {u"win32_error"_s, static_cast<qint64>(lastError)},
+                {u"elevated"_s, lastElevated}, {u"fallback"_s, fallbackToCli}});
+    }
+    return false;
+}
+
+QString xyplorerJoinPath(const QString& folder, const QString& name)
+{
+    return folder.endsWith(u'\\') ? folder + name : folder + u'\\' + name;
 }
 
 // Arke (GitHub #542): its main windows' class, and what marks the
@@ -2402,14 +2479,22 @@ bool openFolder(Kind kind, const std::wstring& folder)
     case Kind::DirectoryOpus:
         return run(exe, L"/acmd Go " + quoted(folder) + L" NEWTAB=findexisting,tofront", false);
     case Kind::XYplorer: {
-        if (const HWND window = xyplorerWindow()) {
-            const std::wstring script = pathtext::xyplorerGoScript(QString::fromStdWString(folder), {}).toStdWString();
-            if (!askXYplorer(window, [&](const std::wstring&) { return script; }).delivered)
-                return false;
-            bringToFront(window);
+        const std::vector<HWND> windows = xyplorerWindows(true);
+        HWND used = nullptr;
+        if (runXYplorerScript("open"_L1, windows, exe,
+                [&](const std::wstring& ours) {
+                    return pathtext::xyplorerGoScript(
+                        QString::fromStdWString(folder), {}, QString::fromStdWString(ours))
+                        .toStdWString();
+                },
+                &used, true)) {
+            bringToFront(used);
             return true;
         }
-        // Not running: started on it. "D:\" bare: a backslash before the closing quote would escape it.
+        // Not running, hidden in tray, or WM_COPYDATA script did not run (#941):
+        // hand over via XYplorer's command line. "D:\" bare: a trailing backslash
+        // before a closing quote would escape it.
+        letXYplorerToFront(windows);
         return run(exe, folder.ends_with(L'\\') ? folder : quoted(folder), false);
     }
     case Kind::Pulse:
@@ -2681,8 +2766,14 @@ bool goToInWindow(Kind kind, HWND root, HWND tab, const std::wstring& folder, co
     }
     case Kind::XYplorer: {
         const QStringList names = select.empty() ? QStringList() : QStringList {QFileInfo(QString::fromStdWString(select)).fileName()};
-        const std::wstring script = pathtext::xyplorerCurrentTabScript(QString::fromStdWString(folder), names).toStdWString();
-        if (!askXYplorer(root, [&](const std::wstring&) { return script; }).delivered)
+        const std::wstring exe = programOf(root);
+        if (!runXYplorerScript("in-window"_L1, {root}, exe,
+                [&](const std::wstring& ours) {
+                    return pathtext::xyplorerCurrentTabScript(
+                        QString::fromStdWString(folder), names, QString::fromStdWString(ours))
+                        .toStdWString();
+                },
+                nullptr, false))
             return false;
         bringToFront(root);
         return true;
@@ -2842,27 +2933,52 @@ bool revealInXYplorer(const std::wstring& exe, const std::vector<std::wstring>& 
         if (!info.isRoot())
             it->names.append(info.fileName());
     }
-    const HWND window = xyplorerWindow();
-    if (!window) {
-        // Not running: started with the first item selected (/select), or on
-        // the drive. /select= does not scroll to it either: a script at the
-        // start does (piped, it has quotes of its own); Free has no scripting.
-        const Group& first = groups.front();
-        if (first.names.isEmpty())
-            return run(exe, first.folder.toStdWString(), false);
-        std::wstring args = L"/select=" + quoted((first.folder + u'\\' + first.names.first()).toStdWString());
-        if (!isXYplorerFree(exe))
-            args += L" /script=|::" + pathtext::xyplorerSelectScript({first.names.first()}).toStdWString() + L'|';
-        return run(exe, args, false);
+    const std::vector<HWND> windows = xyplorerWindows(true);
+    if (!windows.empty()) {
+        HWND used = nullptr;
+        bool shown = false;
+        for (const Group& group : groups) {
+            const std::vector<HWND> targets = used ? std::vector<HWND> {used} : windows;
+            if (!runXYplorerScript("reveal"_L1, targets, exe,
+                    [&](const std::wstring& ours) {
+                        return pathtext::xyplorerGoScript(
+                            group.folder, group.names, QString::fromStdWString(ours))
+                            .toStdWString();
+                    },
+                    &used, !shown)) {
+                if (shown) {
+                    bringToFront(used);
+                    return true;
+                }
+                break; // first group did not run via script -> fall back to CLI below (#941)
+            }
+            shown = true;
+        }
+        if (shown) {
+            bringToFront(used);
+            return true;
+        }
     }
+    // Cold start, tray-hidden, Free edition, or WM_COPYDATA script did not run:
+    // use XYplorer's command line. Append /script= only on a genuine cold start
+    // of a non-Free build (when scripting failed above, skip /script=).
+    const bool appendScrollScript = windows.empty() && !isXYplorerFree(exe);
+    letXYplorerToFront(windows);
     bool shown = false;
     for (const Group& group : groups) {
-        const std::wstring script = pathtext::xyplorerGoScript(group.folder, group.names).toStdWString();
-        if (!askXYplorer(window, [&](const std::wstring&) { return script; }).delivered)
+        std::wstring args;
+        if (group.names.isEmpty()) {
+            const std::wstring native = group.folder.toStdWString();
+            args = native.ends_with(L'\\') ? native : quoted(native);
+        } else {
+            args = L"/select=" + quoted(xyplorerJoinPath(group.folder, group.names.first()).toStdWString());
+            if (appendScrollScript)
+                args += L" /script=|::" + pathtext::xyplorerSelectScript({group.names.first()}).toStdWString() + L'|';
+        }
+        if (!run(exe, args, groups.size() > 1))
             return shown;
         shown = true;
     }
-    bringToFront(window);
     return shown;
 }
 

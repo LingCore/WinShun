@@ -73,6 +73,7 @@ struct XYplorerFixtureState {
     {
         const QJsonObject state = read();
         ::SetWindowTextW(main, state.value(u"title"_s).toString().toStdWString().c_str());
+        ::ShowWindow(main, state.value(u"showMain"_s).toBool(true) ? SW_SHOWNA : SW_HIDE);
         const bool showAddr = state.value(u"showAddr"_s).toBool(true);
         ::ShowWindow(addrBox, showAddr ? SW_SHOWNA : SW_HIDE);
         ::ShowWindow(addrEdit, showAddr ? SW_SHOWNA : SW_HIDE);
@@ -92,7 +93,16 @@ LRESULT CALLBACK xyplorerFixtureProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
     if (msg == WM_COPYDATA && fixture) {
         const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
         if (cds && cds->dwData == 0x00400001) {
-            const QString reply = fixture->read().value(u"reply"_s).toString();
+            const QJsonObject state = fixture->read();
+            if (const QString scriptLog = state.value(u"scriptLog"_s).toString(); !scriptLog.isEmpty() && cds->lpData) {
+                QFile out(scriptLog);
+                if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    const QString received = QString::fromWCharArray(
+                        static_cast<const wchar_t*>(cds->lpData), static_cast<int>(cds->cbData / sizeof(wchar_t)));
+                    out.write(received.toUtf8());
+                }
+            }
+            const QString reply = state.value(u"reply"_s).toString();
             const HWND sender = reinterpret_cast<HWND>(wParam);
             if (!reply.isEmpty() && sender && ::IsWindow(sender)) {
                 const std::wstring wide = reply.toStdWString();
@@ -127,13 +137,19 @@ int xyplorerFixture(const QString& ready, const QString& stateFile)
     XYplorerFixtureState state;
     state.stateFile = stateFile;
     const QJsonObject initial = state.read();
+    const bool createRuntime = !initial.value(u"noRuntime"_s).toBool(false);
     const std::wstring runtimeTitle = initial.value(u"runtimeTitle"_s).toString(u"XYplorer"_s).toStdWString();
-    const HWND runtime = ::CreateWindowExW(WS_EX_TOOLWINDOW, L"ThunderRT6Main", runtimeTitle.c_str(),
-        WS_POPUP | WS_VISIBLE, -20000, -20000, 10, 10, nullptr, nullptr, instance, nullptr);
+    const HWND runtime = createRuntime
+        ? ::CreateWindowExW(WS_EX_TOOLWINDOW, L"ThunderRT6Main", runtimeTitle.c_str(),
+            WS_POPUP | WS_VISIBLE, -20000, -20000, 10, 10, nullptr, nullptr, instance, nullptr)
+        : nullptr;
     state.main = ::CreateWindowExW(WS_EX_NOACTIVATE, L"ThunderRT6FormDC", L"",
-        WS_OVERLAPPEDWINDOW | WS_VISIBLE, -20000, -20000, 900, 600, runtime, nullptr, instance, nullptr);
+        WS_OVERLAPPEDWINDOW | (initial.value(u"showMain"_s).toBool(true) ? WS_VISIBLE : 0),
+        -20000, -20000, 900, 600, runtime, nullptr, instance, nullptr);
     const HWND ownedDialog = ::CreateWindowExW(WS_EX_NOACTIVATE, L"ThunderRT6FormDC", L"XYplorer Trial Version",
         WS_POPUP | WS_VISIBLE, -20000, -20000, 300, 200, state.main, nullptr, instance, nullptr);
+    const HWND toolWindow = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ThunderRT6FormDC", L"Floating",
+        WS_POPUP | WS_VISIBLE, -20000, -20000, 240, 160, nullptr, nullptr, instance, nullptr);
     state.addrBox = ::CreateWindowExW(0, L"ThunderRT6PictureBoxDC", L"",
         WS_CHILD | WS_VISIBLE, 10, 10, 500, 24, state.main, nullptr, instance, nullptr);
     state.addrEdit = ::CreateWindowExW(0, L"Edit", L"",
@@ -146,8 +162,8 @@ int xyplorerFixture(const QString& ready, const QString& stateFile)
         WS_CHILD, 10, 40, 700, 24, state.main, nullptr, instance, nullptr);
     state.hiddenEdit = ::CreateWindowExW(0, L"Edit", L"",
         WS_CHILD, 0, 0, 700, 24, hiddenBox, nullptr, instance, nullptr);
-    if (!runtime || !state.main || !ownedDialog || !state.addrBox || !state.addrEdit || !filterBox || !state.filterEdit
-        || !hiddenBox || !state.hiddenEdit)
+    if ((createRuntime && !runtime) || !state.main || !ownedDialog || !toolWindow || !state.addrBox || !state.addrEdit
+        || !filterBox || !state.filterEdit || !hiddenBox || !state.hiddenEdit)
         return 2;
     ::SetWindowLongPtrW(state.main, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&state));
     state.apply();
@@ -155,6 +171,7 @@ int xyplorerFixture(const QString& ready, const QString& stateFile)
     const QJsonObject handles {
         {u"main"_s, static_cast<qint64>(reinterpret_cast<quintptr>(state.main))},
         {u"dialog"_s, static_cast<qint64>(reinterpret_cast<quintptr>(ownedDialog))},
+        {u"tool"_s, static_cast<qint64>(reinterpret_cast<quintptr>(toolWindow))},
         {u"runtime"_s, static_cast<qint64>(reinterpret_cast<quintptr>(runtime))},
     };
     QFile signal(ready);
@@ -168,7 +185,9 @@ int xyplorerFixture(const QString& ready, const QString& stateFile)
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
     }
-    ::DestroyWindow(runtime);
+    ::DestroyWindow(toolWindow);
+    if (runtime)
+        ::DestroyWindow(runtime);
     return 0;
 }
 
@@ -1395,6 +1414,136 @@ private slots:
         QVERIFY(helper.waitForFinished(5000));
     }
 
+    // Regression for #941: when XYplorer is open on screen and ignores WM_COPYDATA
+    // scripts (scripting unavailable/blocked, Free edition, or wrong window),
+    // openFolder/reveal must detect missing execution ACK and fall back to the
+    // command line instead of silently succeeding with no navigation.
+    void xyplorerOpenAndRevealFallbacks()
+    {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const QString folder = QDir::toNativeSeparators(fixture.filePath(u"项目 目标"_s));
+        QVERIFY(QDir().mkpath(folder));
+        const QString file = QDir::toNativeSeparators(folder + u"\\sample.txt"_s);
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("data");
+        }
+
+        const auto writeState = [](const QString& path, const QJsonObject& obj) {
+            QFile out(path);
+            return out.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && out.write(QJsonDocument(obj).toJson(QJsonDocument::Compact)) > 0;
+        };
+
+        // 64-bit twinBASIC style: unowned ThunderRT6FormDC (no ThunderRT6Main), plus a floating tool window.
+        const QString xyExe = fixture.filePath(u"XYplorer64.exe"_s);
+        stage(fixture, xyExe, false);
+        const QString ready = fixture.filePath(u"xy64-ready.json"_s);
+        const QString stateFile = fixture.filePath(u"xy64-state.json"_s);
+        const QString scriptLog = fixture.filePath(u"xy64-script.txt"_s);
+        const QString cliFile = fixture.filePath(u"xyplorer-cli.json"_s);
+        QVERIFY(writeState(stateFile, {
+            {u"noRuntime"_s, true},
+            {u"showMain"_s, true},
+            {u"title"_s, folder + u" - XYplorer 28.50"_s},
+            {u"scriptLog"_s, scriptLog},
+            {u"reply"_s, u"ok"_s},
+        }));
+
+        QProcess child;
+        const auto stop = qScopeGuard([&] {
+            if (child.state() != QProcess::NotRunning) {
+                child.kill();
+                child.waitForFinished();
+            }
+        });
+        child.start(xyExe, {u"--xyplorer-fixture"_s, ready, stateFile});
+        QVERIFY(child.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(ready).size() > 0, 5000);
+        QFile handshake(ready);
+        QVERIFY(handshake.open(QIODevice::ReadOnly));
+        const QJsonObject handles = QJsonDocument::fromJson(handshake.readAll()).object();
+        const HWND mainWnd = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"main"_s).toInteger()));
+        const HWND toolWnd = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"tool"_s).toInteger()));
+        QVERIFY(mainWnd && toolWnd);
+
+        // Floating WS_EX_TOOLWINDOW must never be mistaken for the XYplorer main window.
+        QCOMPARE(ws::filemanager::kindOf(mainWnd), std::optional(ws::filemanager::Kind::XYplorer));
+        QVERIFY(!ws::filemanager::kindOf(toolWnd));
+
+        // 1. Scripting works (returns "ok"): openFolder and goToInWindow succeed via WM_COPYDATA without spawning CLI.
+        QFile::remove(cliFile);
+        QFile::remove(scriptLog);
+        QVERIFY(ws::filemanager::openFolder(ws::filemanager::Kind::XYplorer, folder.toStdWString()));
+        QVERIFY(QFileInfo::exists(scriptLog));
+        {
+            QFile in(scriptLog);
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            QVERIFY(QString::fromUtf8(in.readAll()).contains(u"copydata "_s));
+        }
+        QVERIFY(!QFileInfo::exists(cliFile));
+        QVERIFY(ws::filemanager::goToInWindow(ws::filemanager::Kind::XYplorer, mainWnd, nullptr, folder.toStdWString(), {}));
+
+        // 2. Scripting unanswered (empty reply, SendMessageTimeout still returns TRUE):
+        //    openFolder and reveal fall back to CLI handoff; goToInWindow reports false so caller can fall back.
+        QVERIFY(writeState(stateFile, {
+            {u"noRuntime"_s, true},
+            {u"showMain"_s, true},
+            {u"title"_s, folder + u" - XYplorer 28.50"_s},
+            {u"scriptLog"_s, scriptLog},
+            {u"reply"_s, u""_s},
+        }));
+        QFile::remove(cliFile);
+        QVERIFY(ws::filemanager::openFolder(ws::filemanager::Kind::XYplorer, folder.toStdWString()));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(cliFile).size() > 0, 5000);
+        {
+            QFile in(cliFile);
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            const QJsonArray cliArgs = QJsonDocument::fromJson(in.readAll()).array();
+            QCOMPARE(cliArgs.size(), 1);
+            QCOMPARE(cliArgs[0].toString(), folder);
+        }
+
+        QFile::remove(cliFile);
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {file.toStdWString()}));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(cliFile).size() > 0, 5000);
+        {
+            QFile in(cliFile);
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            const QJsonArray cliArgs = QJsonDocument::fromJson(in.readAll()).array();
+            QCOMPARE(cliArgs.size(), 1);
+            QCOMPARE(cliArgs[0].toString(), u"/select="_s + file);
+        }
+
+        // Drive-root file must not produce a doubled backslash ("C:\\root.txt").
+        QFile::remove(cliFile);
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {L"C:\\winshun-root-test.txt"}));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(cliFile).size() > 0, 5000);
+        {
+            QFile in(cliFile);
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            const QJsonArray cliArgs = QJsonDocument::fromJson(in.readAll()).array();
+            QCOMPARE(cliArgs.size(), 1);
+            QCOMPARE(cliArgs[0].toString(), u"/select=C:\\winshun-root-test.txt"_s);
+        }
+
+        QVERIFY(!ws::filemanager::goToInWindow(ws::filemanager::Kind::XYplorer, mainWnd, nullptr, folder.toStdWString(), {}));
+
+        // 3. Hidden in tray (no ThunderRT6Main on 64-bit): program() still finds the running executable.
+        QVERIFY(writeState(stateFile, {
+            {u"noRuntime"_s, true},
+            {u"showMain"_s, false},
+            {u"title"_s, folder + u" - XYplorer 28.50"_s},
+        }));
+        QCOMPARE(::SendMessageW(mainWnd, kXYplorerReloadMsg, 0, 0), LRESULT(1));
+        QCOMPARE(QFileInfo(QString::fromStdWString(ws::filemanager::program(ws::filemanager::Kind::XYplorer))), QFileInfo(xyExe));
+
+        ::PostMessageW(mainWnd, WM_CLOSE, 0, 0);
+        QVERIFY(child.waitForFinished(5000));
+    }
+
     void tessoaProductionDiscovery()
     {
         QTemporaryDir fixture;
@@ -2588,6 +2737,13 @@ int main(int argc, char** argv)
     const QStringList args = app.arguments();
     if (args.size() == 4 && args[1] == u"--xyplorer-fixture")
         return xyplorerFixture(args[2], args[3]);
+    if (QFileInfo(QCoreApplication::applicationFilePath()).fileName().startsWith(u"XYplorer"_s, Qt::CaseInsensitive)
+        && args.size() >= 2) {
+        QFile file(QDir(QCoreApplication::applicationDirPath()).filePath(u"xyplorer-cli.json"_s));
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && file.write(QJsonDocument(QJsonArray::fromStringList(args.mid(1))).toJson()) > 0
+            ? 0 : 1;
+    }
     if (args.size() == 4 && args[1] == u"--tessoa-fixture")
         return tessoaFixture(args[2], args[3]);
     if (args.size() >= 2 && (args[1].startsWith(u"--reveal-window=") || args[1].startsWith(u"--open-window="))) {

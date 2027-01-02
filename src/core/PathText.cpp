@@ -590,7 +590,7 @@ QString xyplorerAskScript(const QString& ours)
            u" copydata %2, get('#800') . \"<crlf>\" . $a . \"<crlf>\" . $b, 0;"_s.arg(kXYplorerRealPath, ours);
 }
 
-QString xyplorerGoScript(const QString& folder, const QStringList& names)
+QString xyplorerGoScript(const QString& folder, const QStringList& names, const QString& ours)
 {
     QString key = folder.toLower();
     while (key.size() > 2 && key.endsWith(u'\\'))
@@ -601,15 +601,21 @@ QString xyplorerGoScript(const QString& folder, const QStringList& names)
         xyplorerQuoted(key), kXYplorerRealPath, xyplorerQuoted(folder));
     if (!names.isEmpty())
         script += u' ' + xyplorerSelectScript(names);
-    return script + u" focus 'XY';"_s;
+    script += u" focus 'XY';"_s;
+    if (!ours.isEmpty())
+        script += u" copydata %1, 'ok', 0;"_s.arg(ours);
+    return script;
 }
 
-QString xyplorerCurrentTabScript(const QString& folder, const QStringList& names)
+QString xyplorerCurrentTabScript(const QString& folder, const QStringList& names, const QString& ours)
 {
     QString script = u"::goto %1;"_s.arg(xyplorerQuoted(folder));
     if (!names.isEmpty())
         script += u' ' + xyplorerSelectScript(names);
-    return script + u" focus 'XY';"_s;
+    script += u" focus 'XY';"_s;
+    if (!ours.isEmpty())
+        script += u" copydata %1, 'ok', 0;"_s.arg(ours);
+    return script;
 }
 
 QString xyplorerSelectScript(const QStringList& names)

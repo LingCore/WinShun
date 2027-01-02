@@ -187,10 +187,13 @@ QString xyplorerAskScript(const QString& ours);
 // one, and selects `names` there (none: nothing). Scripts run in order: the
 // list is loaded by the time it is selected in. The tab on top already is left
 // as it is: seltab loads it again, which drops its selection and moves its list.
-QString xyplorerGoScript(const QString& folder, const QStringList& names);
+// When `ours` (decimal HWND) is given, appends `copydata <ours>, 'ok', 0;` so
+// the caller can verify the script actually ran instead of being ignored (#941).
+QString xyplorerGoScript(const QString& folder, const QStringList& names, const QString& ours = {});
 // Navigates the active pane's current tab in place to `folder` (preserving
 // Back history), then selects `names` (none: nothing) and focuses XYplorer.
-QString xyplorerCurrentTabScript(const QString& folder, const QStringList& names);
+// Appends the same `copydata` acknowledgement when `ours` is non-empty.
+QString xyplorerCurrentTabScript(const QString& folder, const QStringList& names, const QString& ours = {});
 
 // A script that selects `names` (file names in XYplorer's list) with the
 // first one focused, and brings that one into sight. XYplorer's selectitems,
