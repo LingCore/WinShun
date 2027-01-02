@@ -232,6 +232,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.42**
+
+- **XYplorer 跳转修复**（#941）。已打开 XYplorer 时校验脚本执行回执，未响应或权限受限时自动回退命令行并避开浮动工具窗。
+- **截图与贴图历史搜字修复**（#940，截图与录屏 1.13.2）。重复贴图、非截图贴图和刚截完的条目均可按图中文字搜索，未识别条目打开窗口后后台按需补识；录屏面板补齐 MP4 硬件加速提示与软编掉帧说明。
+- **任务栏节日与节气**（时钟与日历 1.6.0）。新增 `{festival}` 占位符与一键「节日节气」预设，平日自动隐藏并给出下一次示例；修复 `{lunar_short}` 等不含秒数格式误按秒刷新的问题。
+
+详见 [0.99.42 发布说明](docs/release-notes/v0.99.42.md)。
+
 **0.99.41**
 
 - **名称搜索**（#938）。输入 `cafe`、`第10章`、`H2O` 就能找到 `Café`、`第⑩章`、`H₂O`。全半角英数和日语假名也能互搜，简繁体互认可在设置中开启。
@@ -254,17 +262,7 @@ winget install LingCore.WinShun
 - **设计文件预览增强 1.0.0**。安装插件后，按空格查看 CorelDRAW 文件自带的画布图。保存时包含的页外素材也能看到。
 - **时钟与日历 1.4.1** 在任务栏暂时不可用时自动重试。打开或另存为窗口的地址栏超时后，Win顺 会停止跳转，保留文件名框里的内容。
 
-详见 [0.99.39 发布说明](docs/release-notes/v0.99.39.md)。
-
-**0.99.38**
-
-- **搜索框智能内容推荐与剪贴板右键直翻**：直接输入或粘贴英文单词、外语句子、Base64 字符串或 `otpauth://` 链接，无本地匹配时自动推荐翻译、查词、解码或添加两步验证码入口（不提前扣额度）；剪贴板历史文本条目右键可直接「翻译」（配套 **翻译 2.17.0**、**两步验证码 1.1.0**）。
-- **OFD 正文搜索、对话框按程序记目录与收藏圆盘「最近」**：新增隔离进程 OFD 发票/公文正文提取、索引与空格预览（**按意思找 1.3.11** 同步支持）；文件对话框可选按程序记住上次本地目录；收藏圆盘「收藏」旁新增「最近」芯片展开最近文件夹。
-- **官方插件更新与稳定性修复**（#875、#927、#930、#932）：**时钟与日历 1.4.0** 新增任务栏时钟居中对齐并修复重启资源管理器后自动重连；**截图与录屏 1.13.1** 支持录屏回退 CPU NV12、编辑窗默认裁剪提示、文本框内 `F4`/`Alt+D` 及晾衣绳原地更新高亮；**鼠标手势 2.15.0** 支持 `{process_path}`/`{process_dir}`；修复漏收 Caps Lock 松开导致空格预览失效、文件夹/对话框“搜索前缀+空格”、对话框文件名框回退竞态、剪贴板置顶空窗、部署版 `QT_PLUGIN_PATH` 冲突及首次右键缺失托盘子菜单。
-
-详见 [0.99.38 发布说明](docs/release-notes/v0.99.38.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
-
-
+详见 [0.99.39 发布说明](docs/release-notes/v0.99.39.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -558,6 +556,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.42**
+
+- **XYplorer navigation** (#941). Verifies script execution when XYplorer is already open, falls back to the command line when ignored or blocked, and skips floating tool windows.
+- **Screenshot & pin history text search** (#940, Screenshot and recording 1.13.2). Duplicate pins, pinned clipboard images, and newly captured items now match text queries, with on-demand background OCR for unread entries; MP4 recording adds hardware-acceleration hints and accurate software-encoder advice.
+- **Taskbar holidays and solar terms** (Clock and calendar 1.6.0). Adds `{festival}` and a one-click Holidays preset that hides on ordinary days with a next-event preview; fixes formats like `{lunar_short}` refreshing every second instead of every 30 seconds.
+
+See the [0.99.42 release notes](docs/release-notes/v0.99.42.md).
+
 **0.99.41**
 
 - **Name search** (#938). Type `cafe`, `Chapter10` or `H2O` to find `Café`, `Chapter⑩` or `H₂O`. Search across character widths and Japanese kana, with optional Simplified and Traditional Chinese matching.
@@ -580,17 +586,7 @@ See the [0.99.40 release notes](docs/release-notes/v0.99.40.md).
 - **Design file previews 1.0.0** shows the canvas image saved in a CorelDRAW drawing, including any off-page artwork in that image.
 - **Clock and calendar 1.4.1** retries when the taskbar clock is temporarily unavailable. If the address bar times out in an Open or Save As dialog, WinShun stops the jump and leaves the file name alone.
 
-See the [0.99.39 release notes](docs/release-notes/v0.99.39.md).
-
-**0.99.38**
-
-- **Smart command suggestions & clipboard Translate**: pasting or typing foreign sentences, English words, Base64 text, or `otpauth://` links suggests Translate, Dictionary, Base64 decode, or Two-step codes when no local match exists (without pre-spending API quota); clipboard text entries also offer right-click **Translate** (**Translate 2.17.0**, **Two-step codes 1.1.0**).
-- **OFD text search, dialog folder memory & Drop pie Recent**: sandboxed OFD invoice/document full-text search, indexing and Space preview (**Search by meaning 1.3.11**); optional per-app last-folder memory for Open/Save dialogs; a **Recent** chip beside Favorite on the drag drop pie.
-- **Plugin updates & reliability fixes** (#875, #927, #930, #932): **Clock and calendar 1.4.0** adds centered clock alignment and Explorer-restart reconnection; **Screenshot and recording 1.13.1** adds CPU NV12 recording fallback, default edge-crop hints, `F4`/`Alt+D` in text boxes, and clothesline update highlighting; **Mouse gestures 2.15.0** adds `{process_path}`/`{process_dir}`; fixes missed Caps Lock release stalling Space preview, folder/dialog prefix-space completion, dialog filename-box clear race, orphaned clipboard windows, inherited `QT_PLUGIN_PATH` startup crashes, and first-click tray submenu gaps.
-
-See the [0.99.38 release notes](docs/release-notes/v0.99.38.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
-
-
+See the [0.99.39 release notes](docs/release-notes/v0.99.39.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
